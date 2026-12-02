@@ -87,8 +87,10 @@ pnpm verify:stripe-e2e     # optional, real Stripe test mode (opt-in)
 
 `pnpm --filter @tennis/web …`: `verify:api-parity`, `verify:user-saved-http`,
 `verify:persisted-saved-flow`, `verify:saved-court-toggle`, `verify:web-exact-location`,
-`verify:web-billing`, `verify:web-profile`, `verify:ux-pending-states`,
-`verify:map-autofocus`.
+`verify:web-billing`, `verify:web-editions` (TASK_88 — per-court `viewerHasAccess`
+masking, `EditionPurchaseList`/checkout-error pure logic, `BillingReturn`'s `?edition=`
+ownership check, and the repo-wide guard against the removed plan/portal identifiers),
+`verify:web-profile`, `verify:ux-pending-states`, `verify:map-autofocus`.
 
 `pnpm --filter @tennis/api …`: `verify:effective-entitlement`, `verify:exact-location`,
 `verify:billing-checkout`, `verify:billing-rate-limit`, `verify:stripe-webhook`,
@@ -273,7 +275,7 @@ timeout in each primitive.
 10. Modal open/close toggles, purely local UI controls (filters, tabs, disclosure),
     external links, and decorative controls need NO API/navigation loading behavior.
 
-`verify:ux-pending-states` (91 checks) asserts these invariants against the source. Run it
+`verify:ux-pending-states` (88 checks) asserts these invariants against the source. Run it
 after any change in this area.
 
 **Real usage from the current code**
@@ -404,8 +406,9 @@ after any change in this area.
   navigates to it. `POST /v1/billing/portal` (the Customer Portal) was **removed in
   TASK_87B** — nothing to manage in the one-time-purchase model (§13 "Billing").
 - **MUST NOT** put `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, or any Price ID in the web
-  app. No Stripe.js, no publishable key — the web sends only a plan key
-  (`monthly` | `quarterly` | `yearly`).
+  app. No Stripe.js, no publishable key — the web sends only an edition **slug** (or the
+  literal `'all'` for the bundle), per `POST /v1/billing/checkout`'s `{ edition }` body
+  (TASK_87/88 — the old `{ plan }` shape is gone from the web; see §13 "Billing").
 - Membership/entitlement is updated **only** through the signature-verified webhook
   (`POST /v1/webhooks/stripe`, `apps/api/src/webhooks`). `StripeWebhookService` is the sole
   writer; `EntitlementsService` stays read-only. Idempotency via `ProcessedWebhookEvent` +
@@ -1009,10 +1012,12 @@ historical row; nothing creates one any more.
   `createPortal` controller route, `portalReturnUrl`/`STRIPE_PORTAL_RETURN_URL`
   config, and the limiter's separate `portal` budget are all gone —
   `BillingRateLimitService`/`BillingRateLimitGuard` are now single-action (checkout
-  only), same shape as `reviews-rate-limit.guard.ts`. `CustomerPortalSessionDTO`
-  stays exported from `@tennis/contracts`, marked `@deprecated`, purely because the
-  web still imports it until TASK_88 removes `ManageBillingButton`. `ensureStripeCustomer`
-  stays — checkout still needs it.
+  only), same shape as `reviews-rate-limit.guard.ts`. `CustomerPortalSessionDTO`,
+  `BillingPlanKey`/`BillingPlanSchema`/`BillingPlanDTO`, and `CheckoutRequestSchema`/
+  `CheckoutRequestDTO` were removed from `@tennis/contracts` in TASK_88 once a
+  monorepo-wide grep confirmed neither the API nor the web (which had kept the old
+  `ManageBillingButton`/`{ plan }` checkout body until then) still referenced them.
+  `ensureStripeCustomer` stays — checkout still needs it.
 - **Return flow unchanged**: `/billing/return` keeps polling `GET /v1/me`, which
   already carries `ownedEditionSlugs`/`ownsAllEditions` (TASK_86) — no new endpoint
   was needed or added.
@@ -1025,3 +1030,40 @@ historical row; nothing creates one any more.
   this surface's test coverage (rewritten for the one-time model, extended in
   TASK_87B for the success-URL edition param and the webhook edition-verification
   cases) — see §2.
+
+### Web (TASK_88)
+
+The web app (`apps/web`) finished migrating onto the one-time per-edition model —
+TASK_85/86/87/87B above are the API side; this is the web side, same deploy.
+
+- **Per-court access moved from the viewer to the court.** `CourtSummaryDTO`/
+  `CourtDTO.viewerHasAccess` (TASK_86) is now what `courtDisplay`/`courtHasPublicGeo`/
+  `courtToMarker` (`components/court/court-display.ts`, `features/map/map-markers.ts`)
+  mask off — `masked = court.isLocked && !court.viewerHasAccess`. **`viewerIsEntitled`
+  is gone from the web** (every call site that threaded it as a prop/parameter dropped
+  it); `getViewerAuthState()` (`lib/session.server.ts`) now returns `{ signedIn,
+  isMember, ownedEditionSlugs, ownsAllEditions }` instead, used only for account-wide
+  UI (Home's membership section, the Courts screen's status banner, Profile), never
+  for per-court masking.
+- **Checkout sends `{ edition }`** — `BillingRepository.createCheckout(edition: string)`
+  (a slug, or `'all'` for the bundle), via `POST /v1/billing/checkout`. `ManageBillingButton`
+  and `useBillingAction().openPortal` are deleted — there is no Customer Portal in a
+  one-time-purchase model (TASK_87B). `use-billing-action.ts` maps the checkout
+  endpoint's `{ code }` error body to calm copy (`already_owned`, `edition_not_purchasable`).
+- **`EditionPurchaseList`** (`features/billing/EditionPurchaseList.tsx`) is the ONE
+  shared "pick a map to unlock" list — one row per edition (owned/purchasable/coming
+  soon) plus the optional bundle row, each purchasable row's button starting checkout
+  directly. Used by `PaywallModal` (replacing the old per-plan button loop) and by the
+  new public `/membership` page (`app/membership/page.tsx`, not in `nav-items.ts` —
+  reached via Footer, Profile, and a locked court's unlock card). `CourtDetailUnlockCard`
+  is edition-aware: it unlocks the specific court's own edition, not a generic modal.
+- **`BillingPlanKey`/`BillingPlanSchema`/`BillingPlanDTO`, `CheckoutRequestSchema`/
+  `CheckoutRequestDTO`, and `CustomerPortalSessionSchema`/`CustomerPortalSessionDTO`
+  were removed from `@tennis/contracts`** (`packages/contracts/src/billing.ts`) — a
+  monorepo-wide grep confirmed nothing still imported them once the web migrated.
+- `pnpm --filter @tennis/web verify:web-editions` (new) covers the
+  `viewerHasAccess`-driven masking truth table, `EditionPurchaseList`'s pure row/bundle
+  state logic, the checkout error-message mapping, `BillingReturn`'s `?edition=`
+  ownership check, and a repo-wide guard that the removed identifiers/copy never
+  reappear. Regression: `verify:web-billing`, `verify:web-profile`, `verify:api-parity`,
+  `verify:ux-pending-states`.

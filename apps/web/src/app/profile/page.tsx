@@ -17,11 +17,10 @@ import { loadOrSignIn } from '@/lib/auth-redirect';
 // gear icon top-right.
 //
 // This is a thin SERVER component and the ONLY repository boundary on the screen. The
-// only interactivity is self-contained client islands dropped into the tree —
-// `ProfileEditTrigger` (inside ProfileHeader; owns the edit-profile modal),
-// `PaywallTrigger` (inside ProfileMembershipCard's free-tier CTA), and
-// `ManageBillingButton` (inside its active-tier CTA) — each owning its own state. The
-// rest stays presentational, receiving plain props.
+// only interactivity is a self-contained client island dropped into the tree —
+// `ProfileEditTrigger` (inside ProfileHeader; owns the edit-profile modal) and
+// `PaywallTrigger` (inside ProfileMembershipCard's free-tier CTA) — each owning its
+// own state. The rest stays presentational, receiving plain props.
 //
 // AUTH (Feature 57): Profile is PRIVATE. In `api` mode the user/saved reads are protected
 // (/v1/me/*) and carry the incoming session cookie via `getRepositoriesForRequest()`. A
@@ -74,17 +73,25 @@ export default async function ProfilePage({
   const repositories = await getRepositoriesForRequest();
 
   // The ONLY repository reads on this screen. Fetch once; derive; pass props down. All
-  // three are private — `loadOrSignIn` redirects to /signin on a 401 (logged-out, api
-  // mode); any other error still surfaces.
-  const [user, savedCourts, savedCollections] = await loadOrSignIn(
+  // four are private — `loadOrSignIn` redirects to /signin on a 401 (logged-out, api
+  // mode); any other error still surfaces. `listEditions()` is viewer-aware (TASK_86),
+  // so its `owned` flags reflect this request's real signed-in user.
+  const [user, savedCourts, savedCollections, editionsResponse] = await loadOrSignIn(
     () =>
       Promise.all([
         repositories.user.getCurrentUser(),
         repositories.saved.getSavedCourts(),
         repositories.saved.getSavedCollections(),
+        repositories.courts.listEditions(),
       ]),
     '/profile',
   );
+
+  // Names of the editions this viewer owns individually (not via the bundle) — feeds
+  // `ProfileMembershipCard`'s "Your maps" subhead (TASK_88).
+  const ownedEditionNames = editionsResponse.editions
+    .filter((edition) => edition.owned)
+    .map((edition) => edition.name);
 
   // Stats are DERIVED server-side from the saved data (never hardcoded; Phase 1 §3.10):
   //   • Saved Courts = number of saved court summaries
@@ -140,10 +147,13 @@ export default async function ProfilePage({
             </div>
 
             <div className="mt-5 md:mt-0">
-              {/* Membership card — unconditional: the free-tier "Choose your membership"
-                  variant and the active (subscription/lifetime) gradient variant are both
-                  real UI, not a branch the page decides whether to render. */}
-              <ProfileMembershipCard membership={user.membership} />
+              {/* Membership card — unconditional: the free-tier "Unlock the map" variant
+                  and the "Your maps" gradient variant are both real UI, not a branch the
+                  page decides whether to render. */}
+              <ProfileMembershipCard
+                ownsAllEditions={user.ownsAllEditions ?? false}
+                ownedEditionNames={ownedEditionNames}
+              />
 
               <ProfileCollectionsStrip collections={savedCollections} />
             </div>

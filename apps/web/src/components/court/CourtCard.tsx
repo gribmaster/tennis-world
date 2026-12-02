@@ -32,8 +32,6 @@ import { PremiumBadge } from './PremiumBadge';
 
 export interface CourtCardProps {
   court: CourtSummaryDTO;
-  /** Whether THIS viewer carries an active (non-free) membership (Task 26). */
-  viewerIsEntitled?: boolean;
   /** Omit to render no save button at all. */
   save?: {
     initialSaved: boolean;
@@ -69,13 +67,12 @@ function PinGlyph() {
 
 export function CourtCard({
   court,
-  viewerIsEntitled = false,
   save,
   imageSizes = '(max-width: 768px) 100vw, 33vw',
   priority = false,
   className,
 }: CourtCardProps) {
-  const display = courtDisplay(court, viewerIsEntitled);
+  const display = courtDisplay(court);
   const labels = display.masked ? [] : courtCardLabels(court).slice(0, 3);
 
   return (

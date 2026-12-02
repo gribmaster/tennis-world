@@ -34,8 +34,8 @@ import { isSignedIn } from '@/lib/session.server';
 // here too for the same reason/symmetry.
 
 export const metadata: Metadata = {
-  title: 'Confirming your membership — Tennis World',
-  description: 'Finishing your membership after checkout.',
+  title: 'Confirming your purchase — Tennis World',
+  description: 'Finishing unlocking your map after checkout.',
   // A transient post-checkout URL — don't index it.
   robots: { index: false, follow: false },
 };
@@ -50,7 +50,7 @@ export default async function BillingReturnRoute() {
         <Suspense
           fallback={
             <div className="mx-auto max-w-[560px] text-center">
-              <h1 className="display-l text-ink">Confirming your membership…</h1>
+              <h1 className="display-l text-ink">Confirming your purchase…</h1>
             </div>
           }
         >

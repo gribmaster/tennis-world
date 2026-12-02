@@ -21,10 +21,11 @@ import { ProfileEditTrigger } from './ProfileEditTrigger';
 // control — `PATCH /v1/me` has no image field and there is no upload storage (TASK_14
 // point 1); the prototype's photo-cycle button is intentionally not built.
 //
-// MEMBERSHIP STATUS branches on `membership`:
-//   • lifetime     → gold "Lifetime Member" Badge (the Badge component's documented Profile use)
-//   • subscription → gold "Active Subscriber" Badge (active recurring Stripe subscription)
-//   • free         → "Explorer · Free" eyebrow in stone
+// MEMBERSHIP STATUS (TASK_88 — collapsed to one label): any `membership !== 'free'`
+// (a legacy subscription row, or the lifetime/bundle grant) → gold "Member" Badge; a
+// viewer who owns only SOME editions (not the bundle) reads `free` here and is
+// represented instead by `ProfileMembershipCard`'s "Your maps" subhead, not this badge.
+//   • free → "Explorer · Free" eyebrow in stone
 //
 // SCHEDULED CANCELLATION (follow-up to Feature 66/71): when the active subscription is
 // `cancelAtPeriodEnd`, a small "Access until {date, time}" line renders under the badge,
@@ -41,15 +42,6 @@ import { ProfileEditTrigger } from './ProfileEditTrigger';
 export interface ProfileHeaderProps {
   user: UserProfileDTO;
 }
-
-/**
- * The two active-membership labels, shared with `ProfileMembershipCard` (TASK_61) so its
- * active-variant eyebrow reuses this map instead of a third copy of the same two strings.
- */
-export const MEMBERSHIP_BADGE_LABEL: Record<'subscription' | 'lifetime', string> = {
-  subscription: 'Active Subscriber',
-  lifetime: 'Lifetime Member',
-};
 
 /**
  * Format an ISO-8601 instant as a local date + time using the browser's own locale and
@@ -70,8 +62,7 @@ function formatActiveUntil(iso: string): string | null {
 }
 
 export function ProfileHeader({ user }: ProfileHeaderProps) {
-  const badgeLabel =
-    user.membership === 'free' ? null : MEMBERSHIP_BADGE_LABEL[user.membership];
+  const badgeLabel = user.membership === 'free' ? null : 'Member';
   // STAGING-ONLY (Feature 76): a small, non-invasive marker so it's obvious the session is
   // the shared demo user, not a real magic-link login. Reads the NEXT_PUBLIC_ flag (no
   // secret). Absent in normal operation. See docs/STAGING_DEMO_AUTH.md.

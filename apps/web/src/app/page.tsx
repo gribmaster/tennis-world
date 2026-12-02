@@ -17,7 +17,7 @@ import { getViewerAuthState } from '@/lib/session.server';
 // Reads, both public/degrading-safe on this public page:
 //   • repositories.courts.list()  → the full published set; the hero picks 4 slides
 //     from it below, server-side, so the client never receives the whole catalogue.
-//   • getViewerAuthState()        → `{ signedIn, viewerIsEntitled }` — drives the header
+//   • getViewerAuthState()        → `{ signedIn, isMember, ... }` — drives the header
 //     icon (via `AppShell`'s `signedIn`) and the membership section's copy/icon/CTA.
 //
 // NOT `overHero` anymore: v3's hero is a floating, INSET card (rounded corners, margin
@@ -31,7 +31,7 @@ const HERO_SLIDE_COUNT = 4;
 function toSlide(court: CourtSummaryDTO, masked: boolean): HomeHeroSlide {
   if (masked) {
     // Safety net only (see selectHeroSlides below) — a locked court's real name/region
-    // still is not shown to a non-entitled viewer, matching `courtDisplay(...).masked`'s
+    // still is not shown to a viewer without access, matching `courtDisplay(...).masked`'s
     // rule everywhere else in the app.
     return { slug: court.slug, imageUrl: court.heroImageUrl, place: 'Premium', alt: 'Premium Court' };
   }
@@ -64,11 +64,11 @@ function selectHeroSlides(courts: CourtSummaryDTO[]): HomeHeroSlide[] {
     const rest = unlocked.filter((court) => !court.isFeatured);
     return [...featured, ...rest].slice(0, HERO_SLIDE_COUNT).map((court) => toSlide(court, false));
   }
-  return courts.slice(0, HERO_SLIDE_COUNT).map((court) => toSlide(court, court.isLocked));
+  return courts.slice(0, HERO_SLIDE_COUNT).map((court) => toSlide(court, !court.viewerHasAccess));
 }
 
 export default async function Home() {
-  const [courts, { signedIn, viewerIsEntitled }] = await Promise.all([
+  const [courts, { signedIn, isMember }] = await Promise.all([
     repositories.courts.list(),
     getViewerAuthState(),
   ]);
@@ -79,7 +79,7 @@ export default async function Home() {
     <AppShell signedIn={signedIn}>
       <div className="relative">
         <HomeHero slides={slides} />
-        <HomeMembership viewerIsEntitled={viewerIsEntitled} />
+        <HomeMembership isMember={isMember} />
       </div>
     </AppShell>
   );

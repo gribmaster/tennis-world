@@ -15,7 +15,13 @@ import {
   CourtDetailReviewCard,
 } from '@/features/court-detail';
 import { PaywallTrigger } from '@/features/paywall';
-import type { CourtDTO, CourtSummaryDTO, ExactLocationDTO, UserCollectionDTO } from '@tennis/contracts';
+import type {
+  CourtDTO,
+  CourtSummaryDTO,
+  EditionDTO,
+  ExactLocationDTO,
+  UserCollectionDTO,
+} from '@tennis/contracts';
 import { repositories, AuthRequiredError } from '@/lib/repositories';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
 
@@ -151,27 +157,21 @@ export default async function CourtDetailPage({
   let memberCollectionIds: string[] = [];
   let initialSaved = false;
   let signedIn = true;
-  let viewerIsEntitled = false;
   try {
-    const [collections, ids, saved, user] = await Promise.all([
+    const [collections, ids, saved] = await Promise.all([
       protectedRepos.saved.getSavedCollections(),
       protectedRepos.saved.getCollectionIdsForCourt(court.id),
       // Standalone saved-court state for the heart button. Same protected read set; a
       // logged-out visitor's 401 degrades the whole block to signed-out (below), so the
       // button prompts sign-in rather than showing a stale pressed state.
       protectedRepos.saved.isCourtSaved(court.id),
-      // This viewer's real membership (Task 52) — drives the header CTA and the Nearby
-      // Courts masking below, independently of THIS court's own exact-location unlock.
-      protectedRepos.user.getCurrentUser(),
     ]);
     savedCollections = collections;
     memberCollectionIds = ids;
     initialSaved = saved;
-    viewerIsEntitled = user.membership !== 'free';
   } catch (err) {
     if (err instanceof AuthRequiredError) {
       signedIn = false;
-      viewerIsEntitled = false;
     } else {
       throw err;
     }
@@ -179,29 +179,44 @@ export default async function CourtDetailPage({
 
   // ENTITLEMENT (Feature 64): the locked/unlocked state for THIS court derives ENTIRELY
   // from the REAL exact-location unlock (`GET /v1/me/courts/:slug/exact-location`,
-  // Feature 63) — the single source of truth — NOT `court.isLocked` and NOT
-  // `UserProfileDTO.membership`. The endpoint IS the membership gate: 200 ⇒ entitled,
+  // Feature 63) — the single source of truth — NOT `court.isLocked`. The endpoint IS
+  // the access gate (`canOpenCourt`, TASK_86): 200 ⇒ the viewer can open this court,
   // 401/403/404 ⇒ not (the repo collapses all three to `null`). Derived ONCE here and
-  // passed down as props — components never recompute it. `viewerIsEntitled` above is a
-  // SEPARATE signal (Task 52) — this viewer's real, account-wide membership, independent
-  // of THIS court's own unlock — used for the header CTA and Nearby Courts masking, since
-  // Task 41 made free courts unlock (`locked === false`) for every viewer regardless of
-  // membership.
+  // passed down as props — components never recompute it. The Nearby Courts strip
+  // below masks EACH of its own cards off that card's own `viewerHasAccess` field
+  // (TASK_88) rather than off this court's `locked` result — a locked court the viewer
+  // genuinely owns stays unlocked there regardless of what this specific court is.
   //
   // Attempted for EVERY court, regardless of `court.isLocked` — that flag describes the
-  // imported/seeded content, not the viewer's entitlement, so gating the call on it would
+  // imported/seeded content, not the viewer's access, so gating the call on it would
   // make the exact-location/zoom-17 map branch unreachable for any court whose `isLocked`
-  // happens to be false even for a genuinely entitled viewer. This runs through the
-  // request-scoped `protectedRepos.courts`, which forwards the session cookie in `api`
-  // mode; a logged-out or non-entitled visitor's protected read degrades to `null` INSIDE
-  // the repo (never an exception, never a redirect — this page is PUBLIC). In MOCK mode
-  // the repo always returns `null` (no auth/entitlement seam), so behavior there is
-  // unchanged. A real (non-401/403/404) fault still propagates out of the repo.
+  // happens to be false even for a viewer who genuinely owns its edition. This runs
+  // through the request-scoped `protectedRepos.courts`, which forwards the session
+  // cookie in `api` mode; a logged-out or non-owning visitor's protected read degrades
+  // to `null` INSIDE the repo (never an exception, never a redirect — this page is
+  // PUBLIC). In MOCK mode the repo always returns `null` (no auth/entitlement seam), so
+  // behavior there is unchanged. A real (non-401/403/404) fault still propagates out of
+  // the repo.
   const exactLocation: ExactLocationDTO | null =
     await protectedRepos.courts.getExactLocation(court.slug);
   const locked = exactLocation === null;
 
   const locationLine = [court.country, court.region].filter(Boolean).join(' · ');
+
+  // EDITION (TASK_88): only resolved when the viewer can't open this court — the
+  // locked branch's `CourtDetailUnlockCard` unlocks THIS court's specific map rather
+  // than opening the generic paywall modal. `listEditions()` is viewer-aware, so
+  // `owned`/`purchasable`/`price` already reflect this request's real viewer.
+  let edition: EditionDTO | undefined;
+  if (locked) {
+    const editionsResponse = await protectedRepos.courts.listEditions();
+    edition = editionsResponse.editions.find((e) => e.slug === court.editionSlug);
+    if (!edition) {
+      // Every country backfills an edition (CLAUDE.md §13) — a court with no matching
+      // edition row is a data-integrity fault, not a reachable "locked, no map" state.
+      throw new Error(`No edition found for court ${court.slug} (editionSlug: ${court.editionSlug})`);
+    }
+  }
 
   const shared = {
     court,
@@ -213,10 +228,9 @@ export default async function CourtDetailPage({
     memberCollectionIds,
     initialSaved,
     signedIn,
-    viewerIsEntitled,
   };
 
-  return locked ? renderLocked(shared) : renderUnlocked(shared);
+  return locked ? renderLocked({ ...shared, edition: edition as EditionDTO }) : renderUnlocked(shared);
 }
 
 interface RenderProps {
@@ -229,7 +243,11 @@ interface RenderProps {
   memberCollectionIds: string[];
   initialSaved: boolean;
   signedIn: boolean;
-  viewerIsEntitled: boolean;
+}
+
+interface LockedRenderProps extends RenderProps {
+  /** The edition this court belongs to — always resolved for the locked branch. */
+  edition: EditionDTO;
 }
 
 function PinGlyph() {
@@ -262,7 +280,6 @@ function renderUnlocked({
   memberCollectionIds,
   initialSaved,
   signedIn,
-  viewerIsEntitled,
 }: RenderProps) {
   return (
     // `overHero` — the mobile hero is a FULL-BLEED image, so the header sits transparently
@@ -376,11 +393,11 @@ function renderUnlocked({
         </section>
 
         {/* Nearby courts. From `getRelated()` — shared country + surface, not proximity.
-            No distance is rendered; see CourtDetailNearbyStrip's header for why.
-            Task 52: uses this viewer's REAL membership, not `locked === false` for THIS
-            court — Task 41 made free courts unlock for every viewer, so a non-paying
-            visitor can reach this branch on a free court and must still see OTHER,
-            premium nearby courts masked. */}
+            No distance is rendered; see CourtDetailNearbyStrip's header for why. Each
+            card masks off ITS OWN `viewerHasAccess` field (TASK_88), not off
+            `locked === false` for THIS court — Task 41 made free courts unlock for
+            every viewer, so a non-owning visitor can reach this branch on a free court
+            and must still see OTHER, premium nearby courts masked. */}
         {related.length > 0 ? (
           <section className="mt-5 md:col-start-1 md:row-start-4 md:mt-9">
             <div className="mb-3 flex items-baseline justify-between px-5 md:mb-3.5 md:px-0">
@@ -388,7 +405,7 @@ function renderUnlocked({
                 Nearby courts
               </h2>
             </div>
-            <CourtDetailNearbyStrip courts={related} viewerIsEntitled={viewerIsEntitled} />
+            <CourtDetailNearbyStrip courts={related} />
           </section>
         ) : null}
       </CourtDetailShell>
@@ -416,15 +433,17 @@ function renderUnlocked({
 // prototype keeps both (`SurfaceLabel` line 1058, the `.h-scroll` of labels 1062–1069) and
 // so do we — surface and experience tags are public descriptive metadata, and showing them
 // is the whole teaser: they tell a visitor what kind of court this is while the name, the
-// place and the description stay behind the membership.
+// place and the description stay behind the paywall.
 //
 // EVERY MASK HERE IS PRESENTATION (see the file header). The real gate is the exact
 // coordinate, which is server-side; no coordinate, no `directionsUrl` and no entitlement
 // check reaches this branch — `locked` was derived once in the page body above.
 //
-// NO BILLING BEHAVIOUR (CLAUDE.md §7). Both unlock affordances are `PaywallTrigger`s that
-// open the shared modal; the modal owns checkout. No checkout call, plan key, price id,
-// publishable key or Stripe.js exists on this path, and nothing here marks anyone premium.
+// NO BILLING BEHAVIOUR BEYOND THE REAL CHECKOUT (CLAUDE.md §7, TASK_88). The footer
+// action is a `PaywallTrigger` that opens the shared modal; `CourtDetailUnlockCard`
+// starts checkout directly for this court's own edition via `PaywallCheckoutButton`.
+// Either way no price id, publishable key or Stripe.js reaches this page, and nothing
+// here marks anyone as owning anything — only a real webhook-confirmed purchase does.
 function renderLocked({
   court,
   related,
@@ -432,7 +451,8 @@ function renderLocked({
   memberCollectionIds,
   initialSaved,
   signedIn,
-}: RenderProps) {
+  edition,
+}: LockedRenderProps) {
   // The DISPLAYED name. Everything that names this court on the locked page — the H1, the
   // save control's accessible name, the share sheet's title — reads from this ONE string,
   // so the mask cannot leak through one surface while holding on another (the rule
@@ -539,8 +559,9 @@ function renderLocked({
           // The dark unlock card — TASK_59 moved it out of the location block (where
           // Task 46 had embedded it beside the locked map) and into this slot, the one
           // the prototype actually draws it in: replacing the review card at the end of
-          // the content / in the info panel. Its own `PaywallTrigger source` is unchanged.
-          <CourtDetailUnlockCard />
+          // the content / in the info panel. TASK_88: edition-aware — unlocks THIS
+          // court's own map directly rather than opening the generic paywall modal.
+          <CourtDetailUnlockCard edition={edition} />
         }
       >
         {/* Location, locked: the blurred APPROXIMATE map behind the lock overlay,
@@ -570,11 +591,10 @@ function renderLocked({
         </section>
 
         {/* Nearby courts — the same strip as unlocked. Its cards apply their OWN masking
-            rule (`courtDisplay`, off the public `isLocked` flag), which is independent of
-            this page's entitlement result for THIS court. Task 26: `viewerIsEntitled=
-            {false}` is explicit here — this branch only runs when `locked === true`, i.e.
-            this viewer's exact-location call did NOT prove entitlement, so a locked
-            nearby court stays masked for them too. */}
+            rule (`courtDisplay`, off each related court's own `viewerHasAccess` field,
+            TASK_88), which is independent of this page's access result for THIS court
+            — a related court the viewer genuinely owns still shows unmasked here even
+            though THIS court is locked for them. */}
         {related.length > 0 ? (
           <section className="mt-5 md:col-start-1 md:row-start-4 md:mt-9">
             <div className="mb-3 flex items-baseline justify-between px-5 md:mb-3.5 md:px-0">
@@ -582,7 +602,7 @@ function renderLocked({
                 Nearby courts
               </h2>
             </div>
-            <CourtDetailNearbyStrip courts={related} viewerIsEntitled={false} />
+            <CourtDetailNearbyStrip courts={related} />
           </section>
         ) : null}
       </CourtDetailShell>

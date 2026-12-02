@@ -28,11 +28,10 @@ import { getRepositoriesForRequest } from '@/lib/repositories.server';
 //   • protectedRepos.saved.getSavedCourts()           → seeds each CourtCard's bookmark
 //   • protectedRepos.saved.getSavedEditorialCollections() → seeds the collection's own
 //     save state (TASK_60 — added to the same protected `Promise.all` as the other two)
-//   • protectedRepos.user.getCurrentUser()            → this viewer's real entitlement
 //
 // AUTH: this page is PUBLIC. The protected block degrades on `AuthRequiredError` to an
-// empty saved set + `signedIn:false` + `viewerIsEntitled:false` (never a redirect, never
-// a crash) — the same pattern `app/page.tsx` / `app/map/page.tsx` use.
+// empty saved set + `signedIn:false` (never a redirect, never a crash) — the same
+// pattern `app/page.tsx` / `app/map/page.tsx` use.
 //
 // MAP CTA (TASK_60 decision 7): computed ONCE here from the real per-viewer masking
 // result (`courtDisplay(...).masked`) and `signedIn`, then handed to `CollectionDetailShell`
@@ -80,24 +79,22 @@ export default async function CollectionDetailPage({
   // Protected read — degrades for a logged-out visitor on this public page, exactly like
   // `app/page.tsx`'s own block. TASK_60 added `getSavedEditorialCollections()` to this
   // SAME `Promise.all`, so the collection's own save state and the courts' save state
-  // degrade together rather than via two separate try/catch blocks.
+  // degrade together rather than via two separate try/catch blocks. Per-court masking
+  // (TASK_88) now reads each court's own `viewerHasAccess` field, so this page no longer
+  // needs a separate `user` read.
   let savedCourtIds: string[] = [];
   let signedIn = true;
-  let viewerIsEntitled = false;
   let initialCollectionSaved = false;
   try {
-    const [saved, user, savedCollections] = await Promise.all([
+    const [saved, savedCollections] = await Promise.all([
       protectedRepos.saved.getSavedCourts(),
-      protectedRepos.user.getCurrentUser(),
       protectedRepos.saved.getSavedEditorialCollections(),
     ]);
     savedCourtIds = saved.map((court) => court.id);
-    viewerIsEntitled = user.membership !== 'free';
     initialCollectionSaved = savedCollections.some((c) => c.id === collection.id);
   } catch (err) {
     if (err instanceof AuthRequiredError) {
       signedIn = false;
-      viewerIsEntitled = false;
     } else {
       // A real fault (5xx, network) must surface rather than masquerade as "logged out".
       throw err;
@@ -105,9 +102,10 @@ export default async function CollectionDetailPage({
   }
 
   // The `guest` row is checked first — a logged-out visitor never sees the map,
-  // regardless of masking. `courtDisplay(...).masked` already folds in `viewerIsEntitled`,
-  // so a free user on an all-free collection correctly gets `map`, not a paywall.
-  const anyMasked = courts.some((court) => courtDisplay(court, viewerIsEntitled).masked);
+  // regardless of masking. `courtDisplay(...).masked` already folds in each court's own
+  // `viewerHasAccess`, so a viewer who owns this collection's one locked edition
+  // correctly gets `map`, not a paywall.
+  const anyMasked = courts.some((court) => courtDisplay(court).masked);
   const mapCta: CollectionMapCta = !signedIn ? 'guest' : anyMasked ? 'unlock' : 'map';
 
   return (
@@ -132,12 +130,7 @@ export default async function CollectionDetailPage({
           </>
         ) : null}
 
-        <CollectionCourtsGrid
-          courts={courts}
-          viewerIsEntitled={viewerIsEntitled}
-          savedCourtIds={savedCourtIds}
-          signedIn={signedIn}
-        />
+        <CollectionCourtsGrid courts={courts} savedCourtIds={savedCourtIds} signedIn={signedIn} />
       </CollectionDetailShell>
     </AppShell>
   );

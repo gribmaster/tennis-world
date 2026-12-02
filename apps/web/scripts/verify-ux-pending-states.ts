@@ -153,7 +153,6 @@ async function main(): Promise<void> {
   const userCollectionRename = readSrc('features/user-collection-detail/UserCollectionRename.tsx');
   const courtCardSaveButton = readSrc('components/court/CourtCardSaveButton.tsx');
   const signOutButton = readSrc('features/auth/SignOutButton.tsx');
-  const manageBillingButton = readSrc('features/billing/ManageBillingButton.tsx');
   const paywallCheckoutButton = readSrc('features/billing/PaywallCheckoutButton.tsx');
   const signInForm = readSrc('features/auth/SignInForm.tsx');
   const signUpForm = readSrc('features/auth/SignUpForm.tsx');
@@ -165,7 +164,6 @@ async function main(): Promise<void> {
     ['UserCollectionRename (rename collection)', userCollectionRename],
     ['CourtCardSaveButton (save/unsave)', courtCardSaveButton],
     ['SignOutButton (logout)', signOutButton],
-    ['ManageBillingButton (portal)', manageBillingButton],
     ['PaywallCheckoutButton (checkout)', paywallCheckoutButton],
     ['SignInForm (auth submit)', signInForm],
     ['SignUpForm (auth submit)', signUpForm],

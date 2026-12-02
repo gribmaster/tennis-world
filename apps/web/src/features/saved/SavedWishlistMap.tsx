@@ -31,17 +31,16 @@ import { SavedEmptyState } from './SavedEmptyState';
 
 export interface SavedWishlistMapProps {
   courts: CourtSummaryDTO[];
-  /** Whether this viewer carries an active membership (Task 26) — unmasks a locked court. */
-  viewerIsEntitled?: boolean;
 }
 
-export function SavedWishlistMap({ courts, viewerIsEntitled = false }: SavedWishlistMapProps) {
+export function SavedWishlistMap({ courts }: SavedWishlistMapProps) {
   // Approximate-geo markers only — one per saved court, navigable to its detail page.
-  // TASK_72: a saved LOCKED court is excluded here for a non-entitled viewer (and any
-  // court with no approx geo at all), exactly like every other map surface — the
-  // Courts tab grid still lists it as a masked card; only the map omits its pin.
+  // TASK_72 (re-sourced in TASK_88): a saved LOCKED court the viewer has no access to
+  // is excluded here (and any court with no approx geo at all), exactly like every
+  // other map surface — the Courts tab grid still lists it as a masked card; only the
+  // map omits its pin.
   const markers = courts
-    .map((court) => courtToMarker(court, undefined, viewerIsEntitled))
+    .map((court) => courtToMarker(court))
     .filter((marker): marker is MapMarker => marker !== null);
 
   if (markers.length === 0) {

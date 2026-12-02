@@ -1,11 +1,12 @@
 /* eslint-disable no-console */
 //
 // Feature 67 — Web billing wiring verification (NO real Stripe, NO browser automation).
+// Updated for TASK_87/88's one-time per-edition purchase model.
 //
-// The API side is proven elsewhere (verify-stripe-webhook 20/20, the billing endpoints
-// under verify-api-*). THIS harness proves the WEB WIRING Feature 67 adds, and — crucially
-// — the PRIVACY/SAFETY guarantees the prompt's hard rules demand, WITHOUT needing a Stripe
-// account or a running API for the always-on checks:
+// The API side is proven elsewhere (verify-stripe-webhook, verify-billing-checkout, the
+// billing endpoints under verify-api-*). THIS harness proves the WEB WIRING Feature 67
+// adds, and — crucially — the PRIVACY/SAFETY guarantees the prompt's hard rules demand,
+// WITHOUT needing a Stripe account or a running API for the always-on checks:
 //
 //   ALWAYS-ON (no API, no Stripe, deterministic — safe for CI):
 //     1. No `@stripe/*` / stripe.js dependency in apps/web/package.json.
@@ -13,29 +14,32 @@
 //        web source tree — the secret-leak guard (hard rule).
 //     3. The BillingRepository seam exists and is FACTORY-WIRED in BOTH modes:
 //          - getRepositories('api').billing  is an HttpBillingRepository-shaped object
-//            with createCheckout/createPortalSession,
+//            with createCheckout,
 //          - getRepositories('mock').billing throws BillingNotAvailableError (no fake
-//            redirect, no url) for both methods — the mock build stays stable.
+//            redirect, no url) — the mock build stays stable. There is no portal-session
+//            method any more (TASK_87B removed POST /v1/billing/portal).
 //     4. The /billing/return route file exists.
 //
 //   TOKEN-GATED (need a running API + a minted session; SKIPPED when absent — same shape
-//   as verify-web-exact-location.ts). These prove the return page's membership logic
-//   WITHOUT Stripe, because the page state is a pure function of what `/v1/me` returns:
-//     5. FREE_BEARER_TOKEN      → /v1/me membership === 'free'         → return page "processing".
-//     6. ENTITLED_BEARER_TOKEN  → /v1/me membership !== 'free'         → return page "success".
-//        (subscription OR lifetime — the return page's success state doesn't distinguish them.
-//        Seed the Entitlement exactly as the API exact-location/webhook harnesses do.)
+//   as verify-web-exact-location.ts). These prove the return page's edition-ownership
+//   logic WITHOUT Stripe, because the page state is a pure function of what `/v1/me`
+//   returns:
+//     5. FREE_BEARER_TOKEN      → owns no editions  → return page "processing"/no access.
+//     6. ENTITLED_BEARER_TOKEN  → owns ≥1 edition (or all) → return page "success".
+//        Seed the Entitlement exactly as the API exact-location/webhook harnesses do.
 //
 //   OPTIONAL with real Stripe test keys (SKIPPED unless RUN_STRIPE_CHECKOUT=1 AND a token):
-//     7. billing.createCheckout('monthly') returns a hosted https URL via the API.
+//     7. billing.createCheckout('europe') returns a hosted https URL via the API.
 //        We DO NOT follow the redirect and DO NOT fake success — we only assert the repo
-//        returns a `{ url }` the browser action would navigate to.
+//        returns a `{ url }` the browser action would navigate to. Requires the `europe`
+//        edition to also have a price + Stripe Price id configured in the target API, or
+//        this reports a SKIP (see the catch branch below) rather than a false FAIL.
 //
 // ── How to run ─────────────────────────────────────────────────────────────────────
 //   # Always-on checks only (no API, no Stripe):
 //   pnpm --filter @tennis/web verify:web-billing
-//   # With the /v1/me membership checks (mint tokens via the magic-link flow; seed an
-//   # Entitlement for the entitled one — see apps/api/scripts/verify-exact-location.ts):
+//   # With the /v1/me edition-ownership checks (mint tokens via the magic-link flow; seed
+//   # an Entitlement for the entitled one — see apps/api/scripts/verify-exact-location.ts):
 //   NEXT_PUBLIC_DATA_SOURCE=api FREE_BEARER_TOKEN=<jwt> ENTITLED_BEARER_TOKEN=<jwt> \
 //     pnpm --filter @tennis/web verify:web-billing
 //   # Optional real-Stripe checkout URL check (needs the API configured with test keys):
@@ -47,7 +51,6 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import type { UserProfileDTO } from '@tennis/contracts';
 import { getRepositories, BillingNotAvailableError } from '../src/domain';
 import type { HttpAuthOptions } from '../src/domain/http/http-client';
 
@@ -185,22 +188,21 @@ async function main(): Promise<void> {
   {
     const apiBilling = getRepositories('api').billing;
     expectTrue(
-      "getRepositories('api').billing has createCheckout + createPortalSession",
-      typeof apiBilling.createCheckout === 'function' &&
-        typeof apiBilling.createPortalSession === 'function',
+      "getRepositories('api').billing has createCheckout",
+      typeof apiBilling.createCheckout === 'function',
     );
 
     const mockBilling = getRepositories('mock').billing;
     expectTrue(
-      "getRepositories('mock').billing has createCheckout + createPortalSession",
-      typeof mockBilling.createCheckout === 'function' &&
-        typeof mockBilling.createPortalSession === 'function',
+      "getRepositories('mock').billing has createCheckout",
+      typeof mockBilling.createCheckout === 'function',
     );
 
-    // Mock mode must NOT fabricate a redirect — both methods throw BillingNotAvailableError.
+    // Mock mode must NOT fabricate a redirect — throws BillingNotAvailableError. Any
+    // edition slug works here (mock mode has no provider to price it against).
     let checkoutThrew: unknown;
     try {
-      await mockBilling.createCheckout('monthly');
+      await mockBilling.createCheckout('europe');
     } catch (err) {
       checkoutThrew = err;
     }
@@ -210,16 +212,11 @@ async function main(): Promise<void> {
       `threw: ${describeError(checkoutThrew)}`,
     );
 
-    let portalThrew: unknown;
-    try {
-      await mockBilling.createPortalSession();
-    } catch (err) {
-      portalThrew = err;
-    }
+    // There is no portal-session method any more (TASK_87B) — nothing to manage in a
+    // one-time-purchase model.
     expectTrue(
-      'mock createPortalSession throws BillingNotAvailableError (no fake redirect/url)',
-      portalThrew instanceof BillingNotAvailableError,
-      `threw: ${describeError(portalThrew)}`,
+      "BillingRepository has no portal-session method",
+      !('createPortalSession' in apiBilling) && !('createPortalSession' in mockBilling),
     );
   }
 
@@ -259,26 +256,26 @@ async function main(): Promise<void> {
     );
   }
 
-  // ── Token-gated: return-page membership logic via /v1/me (no Stripe) ────────────────
-  console.log('\nToken-gated checks (/v1/me membership — no Stripe)');
+  // ── Token-gated: return-page edition-ownership logic via /v1/me (no Stripe) ─────────
+  console.log('\nToken-gated checks (/v1/me edition ownership — no Stripe)');
 
   const apiReachable = await preflight();
 
-  await meMembershipCheck(
+  await freeMeOwnershipCheck(
     apiReachable,
     process.env.FREE_BEARER_TOKEN?.trim(),
     'FREE_BEARER_TOKEN',
-    'free',
-    'free /v1/me → return page shows "processing" (membership=free)',
+    'free /v1/me (no owned editions) → return page shows "processing"/no access',
   );
-  // ENTITLED_BEARER_TOKEN may belong to a lifetime OR a subscription entitlement — the
-  // return page's success state is keyed off `membership !== 'free'` (BillingReturn.tsx),
-  // not off a specific membership value, so either is a valid "success" fixture.
-  await entitledMeMembershipCheck(
+  // ENTITLED_BEARER_TOKEN may own a single edition OR the whole bundle — the return
+  // page's "any access" success case (BillingReturn.tsx's `resolvesToSuccess` with no
+  // `?edition=` param) is keyed off `ownsAllEditions || ownedEditionSlugs.length > 0`,
+  // not a specific edition, so either is a valid "success" fixture.
+  await entitledMeOwnershipCheck(
     apiReachable,
     process.env.ENTITLED_BEARER_TOKEN?.trim(),
     'ENTITLED_BEARER_TOKEN',
-    'entitled /v1/me → return page shows "success" (membership=subscription|lifetime)',
+    'entitled /v1/me (owns ≥1 edition or all) → return page shows "success"',
   );
 
   // ── Optional: real Stripe hosted checkout URL (needs API configured with test keys) ──
@@ -294,16 +291,17 @@ async function main(): Promise<void> {
   } else {
     const billing = getRepositories('api', { bearerToken: entitledToken } as HttpAuthOptions).billing;
     try {
-      const session = await billing.createCheckout('monthly');
+      const session = await billing.createCheckout('europe');
       expectTrue(
         'createCheckout returns a hosted https url (not followed, not faked)',
         typeof session.url === 'string' && session.url.startsWith('https://'),
         `url=${String(session.url)}`,
       );
     } catch (err) {
-      // A 500 here means the API's Stripe env isn't configured — that's an operator/env
-      // condition, not a web-wiring failure, so SKIP rather than FAIL.
-      skip('createCheckout returns a hosted https url', `API checkout errored (likely no Stripe env): ${describeError(err)}`);
+      // A 500 here means the API's Stripe env isn't configured; a 409 means the
+      // `europe` edition has no price/Stripe Price id set, or this token's user
+      // already owns it — none of those are a web-wiring failure, so SKIP not FAIL.
+      skip('createCheckout returns a hosted https url', `API checkout errored (likely no Stripe env, or 'europe' has no price configured): ${describeError(err)}`);
     }
   }
 
@@ -320,16 +318,18 @@ async function preflight(): Promise<boolean> {
   }
 }
 
-/** Assert /v1/me membership for a token, or SKIP when the token/API is unavailable. */
-async function meMembershipCheck(
+/**
+ * Assert /v1/me reports NO owned editions for a token — the generic "free user"
+ * fixture used for the return page's no-access/processing outcome.
+ */
+async function freeMeOwnershipCheck(
   apiReachable: boolean,
   token: string | undefined,
   envName: string,
-  expected: UserProfileDTO['membership'],
   name: string,
 ): Promise<void> {
   if (!token) {
-    skip(name, `set ${envName} to a signed-in user's bearer token (membership expected: ${expected}).`);
+    skip(name, `set ${envName} to a signed-in user's bearer token (expected to own no editions).`);
     return;
   }
   if (!apiReachable) {
@@ -338,18 +338,19 @@ async function meMembershipCheck(
   }
   try {
     const user = await getRepositories('api', { bearerToken: token } as HttpAuthOptions).user.getCurrentUser();
-    expectTrue(name, user.membership === expected, `membership=${user.membership} (expected ${expected})`);
+    const owns = (user.ownsAllEditions ?? false) || (user.ownedEditionSlugs ?? []).length > 0;
+    expectTrue(name, !owns, `ownsAllEditions=${String(user.ownsAllEditions)} ownedEditionSlugs=${JSON.stringify(user.ownedEditionSlugs)}`);
   } catch (err) {
     expectTrue(name, false, `read /v1/me threw: ${describeError(err)}`);
   }
 }
 
 /**
- * Assert /v1/me membership is any non-'free' value (subscription OR lifetime) — the
- * generic "entitled user" fixture used for the return page's success state, which is
- * keyed off `membership !== 'free'`, not a specific membership value.
+ * Assert /v1/me reports ownership of at least one edition (or all of them) for a
+ * token — the generic "entitled user" fixture used for the return page's "any
+ * access" success outcome (no `?edition=` param).
  */
-async function entitledMeMembershipCheck(
+async function entitledMeOwnershipCheck(
   apiReachable: boolean,
   token: string | undefined,
   envName: string,
@@ -365,7 +366,8 @@ async function entitledMeMembershipCheck(
   }
   try {
     const user = await getRepositories('api', { bearerToken: token } as HttpAuthOptions).user.getCurrentUser();
-    expectTrue(name, user.membership !== 'free', `membership=${user.membership} (expected subscription or lifetime)`);
+    const owns = (user.ownsAllEditions ?? false) || (user.ownedEditionSlugs ?? []).length > 0;
+    expectTrue(name, owns, `ownsAllEditions=${String(user.ownsAllEditions)} ownedEditionSlugs=${JSON.stringify(user.ownedEditionSlugs)}`);
   } catch (err) {
     expectTrue(name, false, `read /v1/me threw: ${describeError(err)}`);
   }

@@ -34,6 +34,8 @@ export interface PaywallTriggerProps {
   source?: string;
   /** Override the modal copy if a surface needs different wording. */
   copy?: PaywallCopy;
+  /** Visually emphasise one edition's row (e.g. the court's own map) in the modal. */
+  highlightSlug?: string;
 }
 
 export function PaywallTrigger({
@@ -42,6 +44,7 @@ export function PaywallTrigger({
   className,
   source,
   copy,
+  highlightSlug,
 }: PaywallTriggerProps) {
   // The ONLY state in the paywall feature. Local on purpose (brief): not global.
   const [open, setOpen] = useState(false);
@@ -59,7 +62,13 @@ export function PaywallTrigger({
         {children ?? label}
       </button>
 
-      <PaywallModal open={open} onClose={() => setOpen(false)} copy={copy} source={source} />
+      <PaywallModal
+        open={open}
+        onClose={() => setOpen(false)}
+        copy={copy}
+        source={source}
+        highlightSlug={highlightSlug}
+      />
     </>
   );
 }

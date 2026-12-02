@@ -1,4 +1,7 @@
-import { PaywallTrigger, PAYWALL_COPY } from '@/features/paywall';
+import type { EditionDTO } from '@tennis/contracts';
+import { PendingLink } from '@/components/navigation';
+import { PaywallCheckoutButton, resolveEditionRowState } from '@/features/billing';
+import { PAYWALL_COPY } from '@/features/paywall';
 
 // CourtDetailUnlockCard — the LOCKED page's dark unlock card: ink ground, 12px radius,
 // 20px padding, centered; an uppercase eyebrow, a light serif headline, a value line,
@@ -10,44 +13,57 @@ import { PaywallTrigger, PAYWALL_COPY } from '@/features/paywall';
 // Desktop grows to 14px radius / 26px padding / a 24px headline, matching the v3
 // desktop `CourtDetailScreen`'s dark card; mobile is unchanged (12px / 20px / 22px).
 //
+// EDITION-AWARE (TASK_88): this court belongs to one edition (regional map), and the
+// card now unlocks THAT edition specifically rather than opening the generic paywall
+// modal. `app/courts/[slug]/page.tsx` resolves the matching `EditionDTO` (via
+// `listEditions()`) only when the viewer can't open the court, and passes it in.
+//
 // ── COPY, AND WHERE EACH STRING COMES FROM ──────────────────────────────────────────────
-//   • eyebrow   "Premium Content"      — the prototype, verbatim (line 1171).
-//   • headline  "Unlock the full atlas" — the prototype, verbatim (line 1172).
-//   • value line — `PAYWALL_COPY.valueProp`, NOT the prototype's
-//     "Get exact location, full description, directions and booking contacts." (line 1173).
-//     That sentence promises "booking contacts", which this product does not sell and this
-//     page cannot deliver; the paywall copy module is the one place the real offer is
-//     written, and reusing it means the card and the modal it opens can never disagree.
-//   • button    "Unlock Full Access"   — the app's existing paywall CTA label
-//     (`CourtDetailCtaPanel`), which intake §2.4 names as the replacement for the
-//     prototype's stale "Unlock access — $29".
+//   • eyebrow   "Premium court"        — this edition's court, not the old "Premium Content".
+//   • headline  `Unlock the <name> Map` — names the specific map this court belongs to.
+//   • value line — `PAYWALL_COPY.valueProp`, the same copy the shared paywall modal uses,
+//     so the card and the modal it used to open can never disagree on the offer.
+//   • button    `Unlock — <price label>` — starts checkout DIRECTLY for this edition
+//     when it is live and purchasable; otherwise the card shows "coming soon" and no
+//     button at all (nothing to buy yet).
 //
-// NO PRICE IS QUOTED HERE. The prototype's "$29" is a dead one-time offer; the product
-// sells recurring monthly / quarterly / yearly plans, and those prices live in
-// `paywall-copy.ts` and are rendered by the modal, on the plan buttons, where a price
-// belongs. Quoting a single number on this card could only be wrong.
-//
-// NO BILLING BEHAVIOUR (CLAUDE.md §7). This is a `PaywallTrigger` — it opens the shared
-// modal and nothing else. There is no checkout call, no plan key, no price id, no
-// publishable key and no Stripe.js on this path; the modal's own PaywallCheckoutButton
-// owns checkout, exactly as it did before this feature. Opening a modal is local UI, so
-// per §4 rule 10 the trigger carries no pending primitive and no spinner.
+// NO Stripe.js, no publishable key, no price id in the browser — `PaywallCheckoutButton`
+// sends only the edition slug and navigates to the hosted Checkout URL it gets back.
 
-export function CourtDetailUnlockCard() {
+export interface CourtDetailUnlockCardProps {
+  /** The edition (regional map) this court belongs to. */
+  edition: EditionDTO;
+}
+
+export function CourtDetailUnlockCard({ edition }: CourtDetailUnlockCardProps) {
+  const purchasable = resolveEditionRowState(edition) === 'purchasable';
+
   return (
     <div className="rounded-lg bg-ink p-5 text-center flex flex-col justify-center w-full md:rounded-[14px] md:p-[26px]">
-      {/* 11px / 0.08em uppercase, 60% bone (prototype line 1171). */}
-      <p className="text-[11px] uppercase tracking-caption text-bone/60">Premium Content</p>
-      {/* 22px serif mobile, 24px desktop, weight 300 (prototype lines 1172/637). */}
-      <p className="serif mt-1.5 text-[22px] font-light text-bone md:text-[24px]">Unlock the full atlas</p>
-      {/* 13px / 1.5, 70% bone (prototype line 1173) — with the REAL offer's words. */}
+      <p className="text-[11px] uppercase tracking-caption text-bone/60">Premium court</p>
+      <p className="serif mt-1.5 text-[22px] font-light text-bone md:text-[24px]">
+        Unlock the {edition.name} Map
+      </p>
       <p className="mt-2 text-[13px] leading-[1.5] text-bone/70">{PAYWALL_COPY.valueProp}</p>
-      <PaywallTrigger
-        source="court-detail-locked-card"
-        className="btn btn-premium mt-4 w-full justify-center"
-      >
-        Unlock Full Access
-      </PaywallTrigger>
+
+      {purchasable ? (
+        <>
+          <PaywallCheckoutButton
+            edition={edition.slug}
+            label={`Unlock — ${edition.price?.label ?? ''}`}
+            className="btn btn-premium mt-4 w-full justify-center"
+          />
+          <PendingLink
+            href="/membership"
+            className="mt-3 text-[12px] text-bone/60 underline underline-offset-2 hover:text-bone/80"
+          >
+            See all maps
+          </PendingLink>
+          <p className="mt-3 text-[11px] text-bone/50">One-time payment. No subscription.</p>
+        </>
+      ) : (
+        <p className="mt-4 text-[13px] text-bone/60">{edition.name} Map — coming soon</p>
+      )}
     </div>
   );
 }

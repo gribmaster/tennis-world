@@ -10,33 +10,27 @@ import { PaywallTrigger } from '@/features/paywall';
 //   • desktop: tennis_world_desktop_standalone4.html HomeScreen, ~line 325
 //   • mobile:  tennis_world_v17_standalone.html HomeScreen, ~line 401 (+ floating CTA ~443)
 //
-// COPY — REAL SUBSCRIPTION MODEL (REDESIGN_V3_PLAN.md decision 2): v3's prototype copy
-// ("100 Beautiful Tennis Courts" / "One-time payment. No subscription." / "forever") is
-// a one-time-purchase product this app does not sell. Every string below describes our
-// real recurring plan (monthly / quarterly / yearly, cancel anytime) instead — see the
-// mapping table in docs/TASK_58_V3_HOME_ATLAS.md §2. No "one-time", "lifetime",
-// "forever" or "no subscription" copy appears anywhere in this component.
-//
-// "120+" MATCHES the figure `PAYWALL_COPY` / the old `HomePaywallBand` already used —
-// not independently re-verified against live production data for this task; report any
-// drift to the owner before changing it.
+// COPY — REAL ONE-TIME-PURCHASE MODEL (TASK_87/88): maps (editions) are sold one at a
+// time, one-time payment, no subscription, no trial. Every string below says so
+// plainly ("One-time payment. No subscription.") rather than describing a recurring
+// plan. The fabricated "120+" court count from the old subscription-era copy is gone.
 //
 // TITLE RENDERED ONCE: the prototype repeats the title (header, then again under the
 // image with "The European Collection") — a demo redundancy, and "European Collection"
 // is not our product. This component renders the title/subtitle once, in the header
 // block, and keeps only the paragraph under the image.
 //
-// ACCESS STATE: guest and free share identical copy (lock icon, "120+ Beautiful Tennis
-// Courts" / subscription subtitle), so this only needs the single `viewerIsEntitled`
-// boolean the page already resolves via `getViewerAuthState()` — no separate `signedIn`
-// prop. Mirrors the `unlocked` boolean the v3 prototypes use for the same reason.
+// ACCESS STATE: guest and free share identical copy (lock icon, title/subtitle), so
+// this only needs the single `isMember` boolean the page already resolves via
+// `getViewerAuthState()` — no separate `signedIn` prop. Mirrors the `unlocked` boolean
+// the v3 prototypes use for the same reason.
 //
-// CTA: desktop's gold `Unlock Full Access →` and the mobile floating pill both open the
+// CTA: desktop's gold `Unlock the Map →` and the mobile floating pill both open the
 // SAME shared `PaywallTrigger` → `PaywallModal` → API-created Stripe Checkout Session
 // every other paywall entry point already uses (CLAUDE.md §7) — no billing/Stripe
 // behavior change. A guest who opens it gets exactly today's guest paywall behavior.
-// Entitled visitors get no desktop button at all, and the mobile pill becomes a plain
-// `PendingLink` to `/map` ("Explore the Map") instead.
+// A viewer who already owns at least one edition gets no desktop button at all, and
+// the mobile pill becomes a plain `PendingLink` to `/map` ("Explore the Map") instead.
 //
 // STICKY PLACEMENT: for the mobile pill's `sticky bottom-[18px]` to work, its containing
 // block must be the SAME wrapper that also holds the hero — this component returns the
@@ -175,9 +169,9 @@ function CheckGlyph({ size }: { size: number }) {
 
 const HOME_MEMBERSHIP_COPY: HomeMembershipCopy = {
   guestOrFree: {
-    title: '120+ Beautiful Tennis Courts',
-    subtitle: 'Monthly, quarterly or yearly. Cancel anytime.',
-    paragraph: 'Unlock every court and every detail for as long as you are a member.',
+    title: 'Beautiful Tennis Courts',
+    subtitle: 'One-time payment. No subscription.',
+    paragraph: 'Unlock every court and every detail on your map — once, for good.',
   },
   entitled: {
     title: 'Everything is unlocked',
@@ -190,20 +184,20 @@ const HOME_MEMBERSHIP_COPY: HomeMembershipCopy = {
     { label: 'Save your favourite courts', icon: HeartGlyph },
     { label: 'New courts as they are added', icon: PlusGlyph },
   ],
-  desktopCtaLabel: 'Unlock Full Access →',
+  desktopCtaLabel: 'Unlock the Map →',
   mobileCtaLockedLabel: 'Unlock the Map',
   mobileCtaUnlockedLabel: 'Explore the Map',
   imageUrl: '/placeholders/jorge-salazar-pY_GFZNKrrc-unsplash.jpg',
 };
 
 export interface HomeMembershipProps {
-  /** Whether this viewer carries an active (non-free) membership. Guest and free share
-   *  identical copy, so no separate `signedIn` prop is needed. */
-  viewerIsEntitled: boolean;
+  /** Whether this viewer owns at least one edition. Guest and free share identical
+   *  copy, so no separate `signedIn` prop is needed. */
+  isMember: boolean;
 }
 
-export function HomeMembership({ viewerIsEntitled }: HomeMembershipProps) {
-  const copy = viewerIsEntitled ? HOME_MEMBERSHIP_COPY.entitled : HOME_MEMBERSHIP_COPY.guestOrFree;
+export function HomeMembership({ isMember }: HomeMembershipProps) {
+  const copy = isMember ? HOME_MEMBERSHIP_COPY.entitled : HOME_MEMBERSHIP_COPY.guestOrFree;
   const { features, imageUrl, desktopCtaLabel, mobileCtaLockedLabel, mobileCtaUnlockedLabel } =
     HOME_MEMBERSHIP_COPY;
 
@@ -224,7 +218,7 @@ export function HomeMembership({ viewerIsEntitled }: HomeMembershipProps) {
           </div>
           <div className="flex-1">
             <div className="mb-[26px] flex h-16 w-16 items-center justify-center rounded-pill border border-[rgba(184,184,182,0.4)] bg-bone text-ink">
-              {viewerIsEntitled ? <CheckGlyph size={26} /> : <LockGlyph size={24} />}
+              {isMember ? <CheckGlyph size={26} /> : <LockGlyph size={24} />}
             </div>
             <h2 className="serif text-[44px] font-normal leading-[1.08] text-ink">{copy.title}</h2>
             <p className="mt-2.5 text-[15px] text-stone">{copy.subtitle}</p>
@@ -243,7 +237,7 @@ export function HomeMembership({ viewerIsEntitled }: HomeMembershipProps) {
               ))}
             </div>
 
-            {!viewerIsEntitled ? (
+            {!isMember ? (
               <PaywallTrigger source="home" className="btn btn-premium mt-[38px]">
                 {desktopCtaLabel}
               </PaywallTrigger>
@@ -256,7 +250,7 @@ export function HomeMembership({ viewerIsEntitled }: HomeMembershipProps) {
         <div className="mx-4 mt-7 rounded-[20px] bg-paper px-5 py-7 shadow-[0_2px_16px_rgba(15,15,15,0.06)] md:hidden">
           <div className="text-center">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-pill border border-[rgba(184,184,182,0.4)] bg-bone text-ink">
-              {viewerIsEntitled ? <CheckGlyph size={22} /> : <LockGlyph size={20} />}
+              {isMember ? <CheckGlyph size={22} /> : <LockGlyph size={20} />}
             </div>
             <h2 className="serif text-[24px] font-normal leading-[1.2] text-ink">{copy.title}</h2>
             <p className="mt-1.5 text-[13px] text-stone">{copy.subtitle}</p>
@@ -293,7 +287,7 @@ export function HomeMembership({ viewerIsEntitled }: HomeMembershipProps) {
       {/* Mobile floating CTA — sticky to the viewport bottom while scrolling, resting at
           the end of this wrapper (see file header on the shared-wrapper requirement). */}
       <div className="sticky bottom-[18px] mx-4 mt-7 md:hidden">
-        {viewerIsEntitled ? (
+        {isMember ? (
           <PendingLink
             href="/map"
             className="flex h-14 w-full items-center justify-center rounded-pill bg-ink text-[12px] font-medium uppercase tracking-[0.16em] text-bone shadow-[0_16px_40px_rgba(15,15,15,0.25),0_2px_10px_rgba(15,15,15,0.1)]"

@@ -52,8 +52,8 @@ import { courtHasPublicGeo } from './map-markers';
 //     `approxLng` — never presented as precise.
 //
 // PRESENTATIONAL & data-driven otherwise: renders only from `CourtSummaryDTO`s already in
-// memory plus `viewerIsEntitled`. `md:hidden` guards it for mobile only as cheap insurance
-// — MapExplorer never sets `selectedCourt` on desktop in the first place.
+// memory (each carrying its own `viewerHasAccess`). `md:hidden` guards it for mobile only
+// as cheap insurance — MapExplorer never sets `selectedCourt` on desktop in the first place.
 
 function CloseGlyph() {
   return (
@@ -131,8 +131,6 @@ export interface MapCourtPreviewProps {
    * ONLY to compute "More courts nearby" in memory (approx-distance sort). No new fetch.
    */
   visibleCourts: CourtSummaryDTO[];
-  /** Whether this viewer carries an active membership (Task 26) — unmasks a locked court. */
-  viewerIsEntitled?: boolean;
   /** Clears the preview entirely (the ✕ control, both stages). The pin itself is untouched. */
   onClose: () => void;
   /** Replaces the selected court (a "More courts nearby" tap) — reuses MapExplorer's own
@@ -143,16 +141,15 @@ export interface MapCourtPreviewProps {
 export function MapCourtPreview({
   court,
   visibleCourts,
-  viewerIsEntitled = false,
   onClose,
   onSelectCourt,
 }: MapCourtPreviewProps) {
   const [expanded, setExpanded] = useState(false);
-  const display = courtDisplay(court, viewerIsEntitled);
+  const display = courtDisplay(court);
   // The same mask condition `courtDisplay` itself applies — kept explicit here because the
   // blurb fetch and the feature-icon row gate on it directly, not on `display.locked`
-  // (which deliberately stays the CONTENT flag regardless of viewer entitlement).
-  const isMaskedForViewer = court.isLocked && !viewerIsEntitled;
+  // (which deliberately stays the CONTENT flag regardless of viewer access).
+  const isMaskedForViewer = court.isLocked && !court.viewerHasAccess;
 
   // ── Blurb fetch (unlocked-for-viewer only) ─────────────────────────────────────────
   const [blurb, setBlurb] = useState<string | null>(null);
@@ -192,7 +189,7 @@ export function MapCourtPreview({
     if (court.approxLat === undefined || court.approxLng === undefined) return [];
     const origin = { lat: court.approxLat, lng: court.approxLng };
     return visibleCourts
-      .filter((c) => c.slug !== court.slug && courtHasPublicGeo(c, viewerIsEntitled))
+      .filter((c) => c.slug !== court.slug && courtHasPublicGeo(c))
       .map((c) => ({
         court: c,
         distanceKm: haversineDistanceKm(origin, { lat: c.approxLat as number, lng: c.approxLng as number }),
@@ -200,7 +197,7 @@ export function MapCourtPreview({
       .filter((entry) => Number.isFinite(entry.distanceKm))
       .sort((a, b) => a.distanceKm - b.distanceKm)
       .slice(0, NEARBY_LIMIT);
-  }, [visibleCourts, court, viewerIsEntitled]);
+  }, [visibleCourts, court]);
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 rounded-t-xl bg-paper pb-[env(safe-area-inset-bottom)] shadow-card md:hidden">
@@ -347,7 +344,7 @@ export function MapCourtPreview({
                 <p className="mb-2 text-[13px] font-medium text-ink">More courts nearby</p>
                 <ul className="no-scrollbar flex gap-3 overflow-x-auto">
                   {nearby.map(({ court: nearbyCourt, distanceKm }) => {
-                    const nearbyDisplay = courtDisplay(nearbyCourt, viewerIsEntitled);
+                    const nearbyDisplay = courtDisplay(nearbyCourt);
                     return (
                       <li key={nearbyCourt.id} className="w-[100px] shrink-0">
                         <button

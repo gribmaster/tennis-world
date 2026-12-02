@@ -27,8 +27,6 @@ export interface MapCourtGridProps {
   activeCount: number;
   /** Clears every chip AND the search text. */
   onReset: () => void;
-  /** Whether this viewer carries an active membership (Task 26) — unmasks a locked court. */
-  viewerIsEntitled?: boolean;
   /** False for a logged-out visitor — each card's save button shows the guest tooltip. */
   signedIn: boolean;
   /** Ids of the courts this viewer has already saved — seeds each card's save button. */
@@ -42,7 +40,6 @@ export function MapCourtGrid({
   filters,
   activeCount,
   onReset,
-  viewerIsEntitled = false,
   signedIn,
   savedIds,
   onSavedChange,
@@ -83,7 +80,6 @@ export function MapCourtGrid({
         <li key={court.id}>
           <CourtCard
             court={court}
-            viewerIsEntitled={viewerIsEntitled}
             priority={index < 2}
             imageSizes="(min-width: 768px) 40vw, 100vw"
             save={{

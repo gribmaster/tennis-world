@@ -76,12 +76,12 @@ export default async function MapPage({
   // session is read from the incoming cookie exactly once per request.
   const protectedRepos = await getRepositoriesForRequest();
 
-  const [courts, pins, { signedIn, viewerIsEntitled }, params] = await Promise.all([
+  const [courts, pins, { signedIn, isMember }, params] = await Promise.all([
     protectedRepos.courts.list(),
     protectedRepos.courts.getMapPins(),
-    // Header user icon (/profile vs /signin) AND per-viewer entitlement (Task 26) — the
-    // same protected `/v1/me` read `isSignedIn()` already made, now also read for
-    // `membership` so locked-court masking on this screen respects the real viewer.
+    // Header user icon (/profile vs /signin) AND this screen's status banner — the same
+    // protected `/v1/me` read `isSignedIn()` already made. Per-court masking reads each
+    // court's own `viewerHasAccess` field directly (TASK_88), not this account-wide flag.
     getViewerAuthState(),
     searchParams,
   ]);
@@ -109,7 +109,7 @@ export default async function MapPage({
         courts={courts}
         pins={pins}
         initialFilters={initialFilters}
-        viewerIsEntitled={viewerIsEntitled}
+        isMember={isMember}
         signedIn={signedIn}
         savedCourtIds={savedCourtIds}
       />

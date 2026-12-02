@@ -31,6 +31,12 @@ Update every web script that referenced `/map`, `Courts` nav label order, `signe
 
 Regression with `Skipped: 0`: all web scripts, `verify:api-parity`, `verify:web-editions` (TASK_88), root `pnpm typecheck`, `pnpm lint`, `pnpm build`. Check the route table in the build output shows `/courts`, `/map`, `/membership`, `/courts/[slug]` (paste it).
 
+## Carry-overs from the TASK_88 review (do these here)
+
+- `verify-web-exact-location.ts` fails 1 check since before TASK_85: its fixture court `grand-hotel-tremezzo` is unlocked in the seeded data (the API-side script was fixed in TASK_86 by switching to the locked `hotel-punta-tragara`). Apply the same fix to the web script.
+- `verify-map-autofocus.ts` fails 4 checks (zoom target, auto-focus navigation, marker clustering) since before TASK_85. This task moves the explorer to `/courts`, so read the failures: if they come from stale harness assumptions (route, fixtures, locked-court pins now depending on `viewerHasAccess`), fix the **harness**; if they reveal a real product bug, do not fix it here — describe it precisely in the report.
+- Two server pages crash instead of degrading when `listEditions()` fails: `/membership` (throws) and the locked-court branch of `app/courts/[slug]/page.tsx` (throws "No edition found…"). Make both degrade: `/membership` renders `EditionPurchaseList` without `initialData` (it fetches and has its own retry state); the court page falls back to the generic `PaywallTrigger` unlock card (`highlightSlug={court.editionSlug}`) when the edition cannot be loaded. Add a check for each fallback.
+
 ## Do not touch
 
 API, contracts, admin app, Profile page (TASK_90), checkout/billing code from TASK_88 (reuse only), legal text, Footer copy beyond links, the map engine (`CourtMap*`), filter semantics. No new dependency. No git commit or push.

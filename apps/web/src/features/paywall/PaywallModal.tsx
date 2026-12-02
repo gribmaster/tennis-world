@@ -2,21 +2,22 @@
 
 import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { PaywallCheckoutButton } from '@/features/billing';
+import { EditionPurchaseList } from '@/features/billing';
 import { PAYWALL_COPY } from './paywall-copy';
 import type { PaywallCopy } from './paywall-copy';
 
-// PaywallModal — the Phase-1 paywall dialog. Premium/luxury styling consistent with
-// HomePaywallBand (ink background, gold "Membership" eyebrow flanked by hairline
-// rules, serif headline, gold `btn-premium` primary CTA).
+// PaywallModal — the shared paywall dialog (TASK_87/88 — one-time per-edition
+// purchases). Premium/luxury styling consistent with HomeMembership (ink background,
+// gold "Maps" eyebrow flanked by hairline rules, serif headline, gold `btn-premium`
+// primary CTA).
 //
-// CHECKOUT (Feature 67; plans reworked to monthly/quarterly/yearly): one
-// <PaywallCheckoutButton> per recurring plan — clicking one starts a hosted Stripe
-// Checkout for THAT plan and navigates the browser to the returned hosted URL
-// (loading/error/auth states handled inside each button). There is still NO Stripe.js,
-// NO publishable key, NO price id in the browser — only the plan KEY is sent and an
-// opaque hosted `url` is received. The rest of the modal stays presentational
-// (copy/benefits/plan prices come from the feature-local copy).
+// CHECKOUT: renders `<EditionPurchaseList>` — one row per edition (plus the bundle),
+// each with its own "Unlock" button that starts a hosted Stripe Checkout for THAT
+// edition and navigates the browser to the returned hosted URL (loading/error/auth
+// states handled inside each button). There is still NO Stripe.js, NO publishable key,
+// NO price id in the browser — only the edition slug is sent and an opaque hosted
+// `url` is received. The rest of the modal stays presentational (copy/benefits come
+// from the feature-local copy; prices come from `GET /v1/editions` via the list).
 //
 // State: this component is fully controlled (`open` + `onClose`). Open/close state
 // lives in PaywallTrigger (per the feature brief), not here and not in any global
@@ -42,6 +43,9 @@ export interface PaywallModalProps {
    * can be told where it was opened from once analytics exist.
    */
   source?: string;
+  /** Visually emphasise one edition's row (e.g. the court's own map) and scroll it
+   *  into view inside the list. */
+  highlightSlug?: string;
 }
 
 function CheckGlyph() {
@@ -79,7 +83,13 @@ function CloseGlyph() {
   );
 }
 
-export function PaywallModal({ open, onClose, copy = PAYWALL_COPY, source }: PaywallModalProps) {
+export function PaywallModal({
+  open,
+  onClose,
+  copy = PAYWALL_COPY,
+  source,
+  highlightSlug,
+}: PaywallModalProps) {
   // `source` is intentionally unused in Phase 1 (no analytics yet); referenced here so
   // it isn't flagged as an unused prop and to document the future wiring point.
   void source;
@@ -150,7 +160,7 @@ export function PaywallModal({ open, onClose, copy = PAYWALL_COPY, source }: Pay
           <CloseGlyph />
         </button>
 
-        {/* Gold "MEMBERSHIP" eyebrow flanked by hairline rules (matches HomePaywallBand). */}
+        {/* Gold "MAPS" eyebrow flanked by hairline rules (matches HomeMembership). */}
         <div className="mb-5 flex items-center gap-2.5">
           <span aria-hidden className="h-px w-7 bg-gold/70" />
           <span className="serif text-[13px] uppercase tracking-[0.28em] text-gold">
@@ -185,28 +195,15 @@ export function PaywallModal({ open, onClose, copy = PAYWALL_COPY, source }: Pay
           ))}
         </ul>
 
-        {/* Plan CTAs — one hosted-checkout button per recurring plan (Feature 67).
-            Each owns its own loading/error/auth-redirect states via useBillingAction;
-            no Stripe.js / price id ever reaches the browser. */}
-        <div className="mt-8 flex flex-col gap-2.5">
-          {copy.plans.map((option) => (
-            <PaywallCheckoutButton
-              key={option.plan}
-              plan={option.plan}
-              label={
-                <span className="flex w-full items-center justify-between gap-2">
-                  <span>{option.label}</span>
-                  <span className="text-bone/70">
-                    {option.price.display}{' '}
-                    <span className="eyebrow align-middle text-bone/55">
-                      {option.price.cadence}
-                    </span>
-                  </span>
-                </span>
-              }
-            />
-          ))}
+        {/* Edition rows — one hosted-checkout button per purchasable edition, plus the
+            bundle (Feature 67; TASK_87/88). Each button owns its own
+            loading/error/auth-redirect states via useBillingAction; no Stripe.js /
+            price id ever reaches the browser. */}
+        <div className="mt-8">
+          <EditionPurchaseList showBundle highlightSlug={highlightSlug} />
+        </div>
 
+        <div className="mt-4 flex flex-col gap-2.5">
           {/* SECONDARY — "not now" closes the modal (the only real behavior here). */}
           <button
             type="button"

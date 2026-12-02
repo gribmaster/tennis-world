@@ -50,7 +50,7 @@ export const privacyContent: LegalContent = {
         'Account information: name, email address, and authentication identifiers when you create an account or sign in via Google or magic link.',
         'Usage data: courts viewed, saved, and searched; collections created; pages visited; and general interaction patterns within the Service.',
         'Device and technical data: IP address, browser type, device identifiers, and approximate location derived from IP address (used to personalize map defaults and currency, not to track precise location).',
-        'Payment information: subscription and one-time purchase records are processed by our payment provider (Stripe); we do not store full card numbers.',
+        'Payment information: purchase records are processed by our payment provider (Stripe); we do not store full card numbers.',
         'Consultation requests: information you submit through our concierge form, including travel preferences, skill level, and contact details.',
       ],
     },
@@ -58,7 +58,7 @@ export const privacyContent: LegalContent = {
       h: '2. How We Use Information',
       p: [
         'To provide and maintain the Service, including syncing saved courts and collections across devices.',
-        'To process subscription purchases and manage entitlements.',
+        'To process purchases and manage access to the maps you have unlocked.',
         'To respond to consultation requests and provide concierge recommendations.',
         'To improve the Service through aggregated, anonymized analytics.',
         'To communicate with you about your account, purchases, or material changes to this policy.',
@@ -136,9 +136,9 @@ export const termsContent: LegalContent = {
       ],
     },
     {
-      h: '4. Subscriptions & Payments',
+      h: '4. Purchases & Payments',
       p: [
-        'Membership unlocks are billed as described at the time of purchase (currently recurring monthly, quarterly, or yearly plans; subject to change with notice).',
+        'Maps are sold as one-time purchases, billed as described at the time of purchase. There is no subscription and no automatic renewal. Prices may change for future purchases.',
         'All purchases are processed through the Apple App Store, Google Play, or our website payment provider and are subject to their respective refund policies.',
       ],
     },

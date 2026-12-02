@@ -1,23 +1,23 @@
 'use client';
 
-// PaywallCheckoutButton — the paywall's primary CTA, now WIRED to real billing
-// (Feature 67; plans reworked to monthly/quarterly/yearly). Replaces the Phase-1 inert
-// `<button disabled>` in PaywallModal.
+// PaywallCheckoutButton — the paywall's primary CTA, WIRED to real billing (Feature 67;
+// TASK_87/88 — one-time per-edition purchases). Used by `EditionPurchaseList`'s per-row
+// "Unlock" button, the bundle row, and `CourtDetailUnlockCard`'s direct-unlock button.
 //
-// On click it starts a hosted Stripe Checkout for the given recurring `plan` via
-// `useBillingAction` and navigates the browser to the returned hosted URL. While the
-// request is in flight the button shows a loading label and is disabled (no double
-// submit). A logged-out click routes to /signin?redirectTo=<current path> (the hook
-// handles that). A failure (unconfigured Stripe → 500, unoffered plan → 400, mock mode
-// → not-available, or a network blip) shows a calm inline error under the button and
-// does NOT navigate.
+// On click it starts a hosted Stripe Checkout for the given `edition` (a slug, or
+// `'all'` for the bundle) via `useBillingAction` and navigates the browser to the
+// returned hosted URL. While the request is in flight the button shows a loading label
+// and is disabled (no double submit). A logged-out click routes to
+// /signin?redirectTo=<current path> (the hook handles that). A failure (404
+// `edition_not_found`, 409 `edition_not_purchasable`/`already_owned`, unconfigured
+// Stripe → 500, mock mode → not-available, or a network blip) shows a calm inline error
+// under the button and does NOT navigate.
 //
-// NO Stripe.js, NO publishable key, NO price id — only the plan KEY is sent; the browser
-// only ever receives an opaque hosted `url`. Styling matches the previous CTA exactly
-// (`btn btn-premium`, gold, arrow glyph) so the modal looks unchanged when idle.
+// NO Stripe.js, NO publishable key, NO price id — only the edition SLUG is sent; the
+// browser only ever receives an opaque hosted `url`. Styling matches the previous CTA
+// exactly (`btn btn-premium`, gold, arrow glyph) so callers look unchanged when idle.
 
 import type { ReactNode } from 'react';
-import type { BillingPlanKey } from '@tennis/contracts';
 import { useBillingAction } from './use-billing-action';
 import { InlineSpinner } from '@/components/ui';
 
@@ -40,16 +40,16 @@ function ArrowGlyph() {
 }
 
 export interface PaywallCheckoutButtonProps {
-  /** Which recurring plan this button starts checkout for. */
-  plan: BillingPlanKey;
-  /** The button label when idle (e.g. "Unlock Full Access"). */
+  /** Edition slug this button starts checkout for, or `'all'` for the bundle. */
+  edition: string;
+  /** The button label when idle (e.g. "Unlock — €49"). */
   label: ReactNode;
   /** Class names applied to the button (defaults to the gold premium CTA). */
   className?: string;
 }
 
 export function PaywallCheckoutButton({
-  plan,
+  edition,
   label,
   className = 'btn btn-premium w-full justify-center gap-2',
 }: PaywallCheckoutButtonProps) {
@@ -59,7 +59,7 @@ export function PaywallCheckoutButton({
     <div className="flex flex-col gap-2">
       <button
         type="button"
-        onClick={() => void startCheckout(plan)}
+        onClick={() => void startCheckout(edition)}
         disabled={pending}
         aria-busy={pending}
         aria-disabled={pending || undefined}

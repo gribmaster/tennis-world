@@ -17,16 +17,17 @@
 // court's own public page still shows it. Nothing is being hidden that was not already
 // public.
 //
-// VIEWER ENTITLEMENT (Task 26): `isLocked` alone is CONTENT classification, not a
-// per-viewer signal — every caller of `GET /v1/courts` gets the same value regardless of
-// who's asking. Task 25 masked purely off `isLocked`, which meant even a paying member
-// saw "Premium Court" everywhere except a court's own detail page (the one surface that
-// checks REAL per-viewer entitlement via the exact-location endpoint). `viewerIsEntitled`
-// fixes that: pass the caller's real, per-page-resolved membership signal (see
-// `getViewerAuthState` in `lib/session.server.ts`) and an entitled viewer sees the real
-// name/location on every surface, not just Court Detail. Defaults to `false` — the safe,
-// masked default — so a call site that forgets to pass it degrades to Task 25's behavior
-// rather than leaking content.
+// PER-VIEWER ACCESS (Task 26, re-sourced in TASK_88): `isLocked` alone is CONTENT
+// classification, not a per-viewer signal — every caller of `GET /v1/courts` gets the
+// same `isLocked` value regardless of who's asking. Task 25 masked purely off
+// `isLocked`, which meant even an entitled viewer saw "Premium Court" everywhere except
+// a court's own detail page (the one surface that checked real per-viewer access via the
+// exact-location endpoint). TASK_88 fixes that by moving the per-viewer signal onto the
+// court itself: `CourtSummaryDTO.viewerHasAccess` is now computed server-side, per
+// request, per court (edition ownership — see `canOpenCourt` on the API), so this module
+// no longer takes a separate boolean parameter at all — it reads the court's own field.
+// A caller that used to forget to pass the old parameter got the safe masked default;
+// now there is nothing to forget to pass.
 
 import type { CourtSummaryDTO } from '@tennis/contracts';
 
@@ -38,20 +39,20 @@ export interface CourtDisplay {
   readonly location: string;
   /**
    * Whether this is premium CONTENT (`court.isLocked`) — drives the "Premium"
-   * badge/ribbon callers render over the photo. Deliberately UNAFFECTED by
-   * `viewerIsEntitled`: it keeps meaning "this is one of our premium courts," which an
-   * entitled viewer may still reasonably want to see (an acknowledgment of what their
-   * membership unlocks), not "this is masked for you." Only `name`/`location`
-   * above are gated by viewer entitlement.
+   * badge/ribbon callers render over the photo. Deliberately UNAFFECTED by the
+   * viewer's own access: it keeps meaning "this is one of our premium courts," which a
+   * viewer who owns this court's map may still reasonably want to see (an
+   * acknowledgment of what their purchase unlocks), not "this is masked for you." Only
+   * `name`/`location` above are gated by viewer access.
    */
   readonly locked: boolean;
   /**
-   * Whether this court is masked FOR THIS VIEWER (`court.isLocked && !viewerIsEntitled`,
-   * Task 56 — v3's `CourtCard`). Unlike `locked` above, this DOES fold in
-   * `viewerIsEntitled`: it answers "should this card show the Premium badge / placeholder
-   * text / no chips," not "is this premium content." Drive all per-viewer masking
-   * decisions (badge vs. surface chip, placeholder copy, whether chips render) off this
-   * field, never off `locked` directly.
+   * Whether this court is masked FOR THIS VIEWER (`court.isLocked &&
+   * !court.viewerHasAccess`, Task 56 — v3's `CourtCard`). Unlike `locked` above, this
+   * DOES fold in the viewer's own access: it answers "should this card show the Premium
+   * badge / placeholder text / no chips," not "is this premium content." Drive all
+   * per-viewer masking decisions (badge vs. surface chip, placeholder copy, whether
+   * chips render) off this field, never off `locked` directly.
    */
   readonly masked: boolean;
 }
@@ -64,14 +65,14 @@ export function courtLocation(court: CourtSummaryDTO): string {
 /**
  * Resolve what to display for one court, applying the locked mask.
  *
- * `viewerIsEntitled` (Task 26) determines whether the mask actually applies: a locked
- * court still masks for a non-entitled viewer (the default), but shows real strings to a
- * viewer this page has determined carries an active membership. `locked` in the returned
- * `CourtDisplay` stays the CONTENT flag (`court.isLocked`) regardless — see the file
- * header and `CourtDisplay.locked`'s own doc comment.
+ * `court.viewerHasAccess` (TASK_88) determines whether the mask actually applies: a
+ * locked court masks when the viewer does not have access to its edition, and shows
+ * real strings when they do. `locked` in the returned `CourtDisplay` stays the CONTENT
+ * flag (`court.isLocked`) regardless — see the file header and `CourtDisplay.locked`'s
+ * own doc comment.
  */
-export function courtDisplay(court: CourtSummaryDTO, viewerIsEntitled = false): CourtDisplay {
-  const mask = court.isLocked && !viewerIsEntitled;
+export function courtDisplay(court: CourtSummaryDTO): CourtDisplay {
+  const mask = court.isLocked && !court.viewerHasAccess;
   return {
     name: mask ? 'Premium Court' : court.name,
     location: mask ? 'Unlock to reveal location' : courtLocation(court),

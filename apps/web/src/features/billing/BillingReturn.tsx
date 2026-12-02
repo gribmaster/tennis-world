@@ -1,20 +1,21 @@
 'use client';
 
-// BillingReturn — the post-checkout landing island (Feature 67, /billing/return).
+// BillingReturn — the post-checkout landing island (Feature 67, /billing/return;
+// TASK_87/88 — one-time per-edition purchases).
 //
 // After a hosted Stripe Checkout, Stripe redirects the browser back to the configured
-// success URL. Point `STRIPE_SUCCESS_URL` at `${WEB_APP_URL}/billing/return` (see the
-// route file). This island then re-reads `/v1/me` to see whether the purchase has been
-// fulfilled — membership flips `free → subscription` (or `lifetime`) when the
-// signature-verified webhook (Feature 66) has created the Entitlement.
+// success URL, which the API appends `?edition=<slug|'all'>` to (`buildCheckoutSuccessUrl`
+// — CLAUDE.md §13 Billing). This island then re-reads `/v1/me` to see whether the purchase
+// has been fulfilled — `ownedEditionSlugs`/`ownsAllEditions` picks up the new edition once
+// the signature-verified webhook (Feature 66) has created the Entitlement.
 //
 // THE RACE (task 6): the browser redirect and the Stripe webhook are INDEPENDENT and can
-// arrive in either order. So on the first read membership may still be `free` even though
-// the payment succeeded — the webhook just hasn't landed yet. We therefore POLL `/v1/me`
-// a small, BOUNDED number of times with a short delay; the moment it reports anything
-// other than `free` we show success. If it's still `free` after the last attempt we show a
-// calm "payment is processing" state (NOT a failure) with a manual re-check + links out.
-// There is NO infinite polling — the loop stops after `MAX_ATTEMPTS`.
+// arrive in either order. So on the first read the purchased edition may not be owned yet
+// even though the payment succeeded — the webhook just hasn't landed yet. We therefore
+// POLL `/v1/me` a small, BOUNDED number of times with a short delay; the moment it reports
+// ownership of the purchased edition we show success. If it hasn't landed after the last
+// attempt we show a calm "payment is processing" state (NOT a failure) with a manual
+// re-check + links out. There is NO infinite polling — the loop stops after `MAX_ATTEMPTS`.
 //
 // CANCEL (task 6): a cancelled Checkout comes back with `?status=cancelled` (the route's
 // documented cancel target). That's handled up-front — no polling, a neutral "checkout
@@ -25,8 +26,8 @@
 // sends the httpOnly session cookie (`credentials:'include'`) in `api` mode. A logged-out
 // visitor (no/expired cookie) 401s → we show a sign-in prompt (the return page is only
 // meaningful for the user who checked out). In MOCK mode there's no API/entitlement seam,
-// so `/v1/me` is the static mock user (`free`) — the page settles into the processing
-// state, which is the honest "can't confirm here" outcome for mock mode.
+// so `/v1/me` is the static mock user (no owned editions) — the page settles into the
+// processing state, which is the honest "can't confirm here" outcome for mock mode.
 //
 // NO real Stripe is needed to exercise this page: every state is driven purely by what
 // `/v1/me` returns (and the `?status` query), so a seeded lifetime user shows success and
@@ -52,6 +53,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
+import type { UserProfileDTO } from '@tennis/contracts';
 import { getClientRepositories } from '@/lib/repositories.client';
 import { AuthRequiredError } from '@/lib/repositories';
 import { BackButton, PendingLink, useElementPending } from '@/components/navigation';
@@ -66,8 +68,8 @@ const POLL_INTERVAL_MS = 2000;
 
 type ReturnState =
   | 'checking' // reading /v1/me (initial or a poll in flight)
-  | 'success' // membership !== 'free' (subscription or lifetime)
-  | 'processing' // still 'free' after MAX_ATTEMPTS (webhook race — not a failure)
+  | 'success' // resolvesToSuccess(user, editionParam)
+  | 'processing' // not yet owned after MAX_ATTEMPTS (webhook race — not a failure)
   | 'cancelled' // ?status=cancelled
   | 'signed-out' // /v1/me 401 (no session)
   | 'error'; // an unexpected fault reading /v1/me
@@ -89,15 +91,39 @@ export interface BillingReturnProps {
   support?: ReactNode;
 }
 
+/**
+ * Whether `user` shows ownership of the edition the `?edition=` query names — `'all'`
+ * requires `ownsAllEditions`; a specific slug requires that slug in `ownedEditionSlugs`
+ * (or `ownsAllEditions`, which always covers it); a MISSING param falls back to "any
+ * access at all". A param that names something this function doesn't recognize as
+ * owned is treated the same as "owns a different edition" — there is no editions list
+ * here to distinguish "unknown slug" from "a real slug just not owned yet", and
+ * collapsing the two is what keeps the rule honest: a user who already owned a
+ * DIFFERENT edition before this checkout never reports success for an edition param
+ * that doesn't match. Exported so `verify-web-editions.ts` can unit-test this without
+ * rendering anything.
+ */
+export function resolvesToSuccess(
+  user: Pick<UserProfileDTO, 'ownedEditionSlugs' | 'ownsAllEditions'>,
+  editionParam: string | null,
+): boolean {
+  const ownedEditionSlugs = user.ownedEditionSlugs ?? [];
+  const ownsAllEditions = user.ownsAllEditions ?? false;
+  if (editionParam === 'all') return ownsAllEditions;
+  if (editionParam) return ownsAllEditions || ownedEditionSlugs.includes(editionParam);
+  return ownsAllEditions || ownedEditionSlugs.length > 0;
+}
+
 export function BillingReturn({ tryAgain, support }: BillingReturnProps = {}) {
   const searchParams = useSearchParams();
   const cancelled = searchParams.get('status') === 'cancelled';
+  const editionParam = searchParams.get('edition');
 
   // Always starts at 'checking' — including for a cancelled checkout, which the effect
   // below switches to 'cancelled' on mount. Initialising straight to 'cancelled' meant
   // this island never re-rendered after hydration (it was already showing the right
   // thing), and the route's <Suspense> boundary was therefore never resolved on the
-  // client: the visitor kept the "Confirming your membership…" fallback on screen while
+  // client: the visitor kept the "Confirming your purchase…" fallback on screen while
   // the real "Checkout cancelled" markup sat in the DOM under display:none. Every other
   // state reaches the screen through a post-mount setState from the poll; this makes
   // 'cancelled' behave the same way. No polling is added for a cancelled checkout.
@@ -108,9 +134,9 @@ export function BillingReturn({ tryAgain, support }: BillingReturnProps = {}) {
   const cancelledRef = useRef(false);
 
   // The bounded poll. Reads /v1/me up to MAX_ATTEMPTS times; resolves to success the moment
-  // membership is no longer 'free' (subscription or lifetime), else settles into
-  // 'processing'. A 401 → 'signed-out'; any other throw → 'error'. Runs immediately, then
-  // spaced by POLL_INTERVAL_MS.
+  // `resolvesToSuccess` reports the purchased edition (or any access, with no/unknown
+  // `?edition=`) is owned, else settles into 'processing'. A 401 → 'signed-out'; any other
+  // throw → 'error'. Runs immediately, then spaced by POLL_INTERVAL_MS.
   const runPoll = useCallback(async () => {
     cancelledRef.current = false;
     setState('checking');
@@ -122,7 +148,7 @@ export function BillingReturn({ tryAgain, support }: BillingReturnProps = {}) {
       try {
         const user = await getClientRepositories().user.getCurrentUser();
         if (cancelledRef.current) return;
-        if (user.membership !== 'free') {
+        if (resolvesToSuccess(user, editionParam)) {
           setState('success');
           return;
         }
@@ -135,16 +161,17 @@ export function BillingReturn({ tryAgain, support }: BillingReturnProps = {}) {
         setState('error');
         return;
       }
-      // Still 'free'. Wait before the next attempt (skip the wait after the last one).
+      // Not owned yet. Wait before the next attempt (skip the wait after the last one).
       if (attempt < MAX_ATTEMPTS) {
         await delay(POLL_INTERVAL_MS);
       }
     }
     if (cancelledRef.current) return;
-    // Exhausted the attempts and never saw 'lifetime' — the webhook likely hasn't landed
-    // yet. This is the RACE outcome, not a failure: show the processing state.
+    // Exhausted the attempts and never saw the purchased edition owned — the webhook
+    // likely hasn't landed yet. This is the RACE outcome, not a failure: show the
+    // processing state.
     setState('processing');
-  }, []);
+  }, [editionParam]);
 
   useEffect(() => {
     if (cancelled) {
@@ -199,30 +226,29 @@ export function BillingReturn({ tryAgain, support }: BillingReturnProps = {}) {
   }
 
   if (state === 'success') {
-    // `/v1/me` reports a real, webhook-confirmed membership. The prototype's stat row
-    // ("120+ Countries", "1800+ Courts") is fabricated marketing copy the real database
-    // can't back (11 countries, 12 courts) — dropped rather than replaced with smaller
-    // real numbers dressed up the same way; this screen doesn't fetch anything new to
-    // populate it (see report).
+    // `/v1/me` reports webhook-confirmed ownership of the purchased edition (or the
+    // bundle). The prototype's stat row ("120+ Countries", "1800+ Courts") is fabricated
+    // marketing copy the real database can't back — dropped rather than replaced with
+    // smaller real numbers dressed up the same way; this screen doesn't fetch anything
+    // new to populate it (see report).
     return (
-      <ReturnHero tone="success" eyebrow="WELCOME TO" title="Tennis World">
-        <p className="mt-3 text-[15px] text-graphite">Your membership is now active.</p>
+      <ReturnHero tone="success" eyebrow="Maps" title="Your map is unlocked.">
         <p className="mx-auto mt-2 max-w-[280px] text-[13px] leading-[1.6] text-stone md:max-w-none">
-          You now have full access to exact court locations, the complete atlas, and all
-          curated collections across Tennis World.
+          You now have full access to exact court locations and every premium court on
+          your map.
         </p>
 
         {/* The "what you've unlocked" row — qualitative cells only (no invented
             numbers; see the state's header comment). */}
         <div className="my-6 flex justify-center gap-6 md:my-8 md:gap-8">
-          <UnlockCell icon={<MapGlyph size={22} />} top="Complete" caption="Atlas" />
+          <UnlockCell icon={<MapGlyph size={22} />} top="Full" caption="Map" />
           <UnlockCell icon={<PinGlyph size={22} />} top="Exact" caption="Locations" />
-          <UnlockCell icon={<CollectGlyph size={22} />} top="Curated" caption="Collections" />
+          <UnlockCell icon={<CollectGlyph size={22} />} top="New Courts" caption="Included" />
         </div>
 
         <div>
           <PendingLink href="/map" className="btn btn-primary mb-3 w-full justify-center md:mb-3.5">
-            Explore the map
+            Explore the courts
           </PendingLink>
           <div className="flex gap-2.5">
             <PendingLink
@@ -250,10 +276,9 @@ export function BillingReturn({ tryAgain, support }: BillingReturnProps = {}) {
     // error, but the copy makes no promise of access that isn't active yet — no
     // reassurance list here, because "card not charged" would be false.
     return (
-      <ReturnHero tone="success" eyebrow="Membership" title="Your payment is processing">
+      <ReturnHero tone="success" eyebrow="Maps" title="Your payment is processing">
         <p className="mt-3 text-[15px] text-graphite">
-          Thanks — your payment went through and we’re just finishing setting up your
-          membership.
+          Thanks — your payment went through and we’re just finishing unlocking your map.
         </p>
         <p className="mx-auto mt-2 max-w-[320px] text-[13px] leading-[1.6] text-stone md:max-w-none">
           This usually takes a few moments and will unlock automatically. You can check
@@ -285,9 +310,9 @@ export function BillingReturn({ tryAgain, support }: BillingReturnProps = {}) {
     // failure visual language.
     return (
       <ReturnShell
-        eyebrow="Membership"
-        title="Sign in to confirm your membership"
-        body="We couldn’t confirm your session here. Sign in and we’ll take you straight to your profile, where your membership will be up to date."
+        eyebrow="Maps"
+        title="Sign in to confirm your purchase"
+        body="We couldn’t confirm your session here. Sign in and we’ll take you straight to your profile, where your maps will be up to date."
       >
         <PendingLink href="/signin?redirectTo=/profile" className="btn btn-primary justify-center">
           Sign in
@@ -304,9 +329,9 @@ export function BillingReturn({ tryAgain, support }: BillingReturnProps = {}) {
     return (
       <ReturnHero
         tone="neutral"
-        eyebrow="Membership"
-        title="We couldn’t check your membership"
-        body="Something went wrong confirming your membership just now. If you completed checkout, it isn’t lost — try checking again, or open your profile."
+        eyebrow="Maps"
+        title="We couldn’t check your purchase"
+        body="Something went wrong confirming your map just now. If you completed checkout, it isn’t lost — try checking again, or open your profile."
       >
         <div className="flex flex-col gap-2.5">
           <button
@@ -333,9 +358,9 @@ export function BillingReturn({ tryAgain, support }: BillingReturnProps = {}) {
   // inline attempt counter.
   return (
     <ReturnShell
-      eyebrow="Membership"
-      title="Confirming your membership…"
-      body="One moment while we finish unlocking your account."
+      eyebrow="Maps"
+      title="Confirming your purchase…"
+      body="One moment while we finish unlocking your map."
     >
       <p className="body-s text-stone" aria-live="polite">
         Checking… (attempt {attempts} of {MAX_ATTEMPTS})

@@ -70,15 +70,12 @@ export interface MapExpandedModalProps {
   markers: MapMarker[];
   /** The same filtered court set — used only for the mobile pin-tap preview's "nearby" list. */
   visibleCourts: CourtSummaryDTO[];
-  /** Whether this viewer carries an active membership (Task 26) — unmasks a locked court. */
-  viewerIsEntitled?: boolean;
   onClose: () => void;
 }
 
 export function MapExpandedModal({
   markers,
   visibleCourts,
-  viewerIsEntitled = false,
   onClose,
 }: MapExpandedModalProps) {
   const router = useRouter();
@@ -250,7 +247,6 @@ export function MapExpandedModal({
             key={selectedCourt.slug}
             court={selectedCourt}
             visibleCourts={visibleCourts}
-            viewerIsEntitled={viewerIsEntitled}
             onClose={handleClosePreview}
             onSelectCourt={setSelectedCourt}
           />

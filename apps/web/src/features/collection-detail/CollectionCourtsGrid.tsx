@@ -15,8 +15,6 @@ import { CourtCard } from '@/components/court';
 
 export interface CollectionCourtsGridProps {
   courts: CourtSummaryDTO[];
-  /** Whether this viewer carries an active membership (Task 26) — unmasks a locked court. */
-  viewerIsEntitled?: boolean;
   /** Ids of the courts this viewer has already saved (seeds each card's save button). */
   savedCourtIds: string[];
   /** False for a logged-out visitor in `api` mode → the save button shows the guest tooltip. */
@@ -25,7 +23,6 @@ export interface CollectionCourtsGridProps {
 
 export function CollectionCourtsGrid({
   courts,
-  viewerIsEntitled = false,
   savedCourtIds,
   signedIn,
 }: CollectionCourtsGridProps) {
@@ -45,7 +42,6 @@ export function CollectionCourtsGrid({
             <li key={court.id}>
               <CourtCard
                 court={court}
-                viewerIsEntitled={viewerIsEntitled}
                 priority={i === 0}
                 imageSizes="(max-width: 768px) 100vw, 430px"
                 save={{ initialSaved: savedSet.has(court.id), signedIn }}

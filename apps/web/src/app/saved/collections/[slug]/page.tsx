@@ -73,14 +73,13 @@ export default async function UserCollectionDetailPage({
 
   const repositories = await getRepositoriesForRequest();
   // Logged-out (api mode) → redirect to /signin (preserving this URL). Authenticated but
-  // unknown slug → `null` → notFound(). Task 26: also resolve this viewer's real
-  // membership alongside the folder read so locked-court content in the grid can unmask
-  // for a paying visitor.
-  const [collection, user, savedCourts] = await loadOrSignIn(
+  // unknown slug → `null` → notFound(). Per-court masking (TASK_88) now reads each
+  // court's own `viewerHasAccess` field, so this page no longer needs a separate `user`
+  // read.
+  const [collection, savedCourts] = await loadOrSignIn(
     () =>
       Promise.all([
         repositories.saved.getUserCollectionBySlug(slug),
-        repositories.user.getCurrentUser(),
         repositories.saved.getSavedCourts(),
       ]),
     `/saved/collections/${slug}`,
@@ -89,18 +88,13 @@ export default async function UserCollectionDetailPage({
     // Renders the framework 404 — no custom not-found page needed.
     notFound();
   }
-  const viewerIsEntitled = user.membership !== 'free';
   const savedCourtIds = savedCourts.map((court) => court.id);
 
   return (
     // Private folder — if it rendered, the visitor is signed in.
     <AppShell signedIn>
       <UserCollectionHero collection={collection} courtCount={collection.courts.length} />
-      <UserCollectionCourtsGrid
-        courts={collection.courts}
-        viewerIsEntitled={viewerIsEntitled}
-        savedCourtIds={savedCourtIds}
-      />
+      <UserCollectionCourtsGrid courts={collection.courts} savedCourtIds={savedCourtIds} />
     </AppShell>
   );
 }

@@ -172,7 +172,7 @@ export function getRepositories(
         user: new MockUserRepository(),
         consultation: new MockConsultationRepository(),
         reviews: new MockReviewRepository(),
-        // No payment provider in mock mode — a checkout/portal action throws a clear
+        // No payment provider in mock mode — a checkout action throws a clear
         // "not available in mock mode" error (see MockBillingRepository). The billing
         // buttons still render; clicking one in mock mode is a no-op-with-message.
         billing: new MockBillingRepository(),
@@ -197,8 +197,8 @@ export function getRepositories(
         // Protected /v1/me/* — carry the caller's auth transport (Feature 57).
         saved: new HttpSavedRepository(auth),
         user: new HttpUserRepository(auth),
-        // Protected /v1/billing/* — carry the caller's auth transport (Feature 67). A
-        // browser checkout/portal action passes `auth: 'include'`; a 401 → AuthRequiredError.
+        // Protected POST /v1/billing/checkout — carries the caller's auth transport
+        // (Feature 67). A browser checkout passes `auth: 'include'`; a 401 → AuthRequiredError.
         billing: new HttpBillingRepository(auth),
       };
     default: {

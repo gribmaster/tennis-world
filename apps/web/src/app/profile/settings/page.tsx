@@ -11,9 +11,8 @@ import { loadOrSignIn } from '@/lib/auth-redirect';
 // PRIVATE, same as /profile: a thin SERVER component and the only repository boundary
 // on this screen (`getRepositoriesForRequest()` + `loadOrSignIn`, redirecting a
 // logged-out visitor to `/signin?redirectTo=/profile/settings`). Only `user` is read —
-// this screen needs membership (for the Subscription & access subcopy) and
-// name/email (for the Account settings → edit-profile modal); it has no stats of its
-// own.
+// this screen needs name/email for the Account settings → edit-profile modal; it has
+// no stats of its own, and the Maps row (TASK_88) is a plain link, not membership-derived.
 //
 // NESTED PAGE ⇒ the shared BackButton (CLAUDE.md §5), fallbackHref="/profile". TWO
 // instances (TASK_61, matching Court Detail's split): a mobile icon back inside the
@@ -22,8 +21,8 @@ import { loadOrSignIn } from '@/lib/auth-redirect';
 // `fallbackHref="/profile"`.
 //
 // ── WHERE EVERY OLD ProfileMenuList ROW ENDED UP (the old list is retired) ──────────
-//   • Subscription & Purchases (action:'portal')  → SettingsMenuCard's "Subscription &
-//     access" row (ManageBillingButton, unchanged mechanism — Feature 67).
+//   • Subscription & Purchases (action:'portal')  → SettingsMenuCard's "Maps" row (a
+//     plain link to `/membership`, TASK_88 — there is no portal to open any more).
 //   • Contact Concierge (action:'consult')        → SettingsMenuCard's "Contact us" row
 //     (ConsultationTrigger, unchanged mechanism).
 //   • Notifications / Language / Help & Support   → OMITTED. These were always inert
@@ -41,7 +40,7 @@ import { loadOrSignIn } from '@/lib/auth-redirect';
 
 export const metadata: Metadata = {
   title: 'Settings — Tennis World',
-  description: 'Manage your subscription, account, and support.',
+  description: 'Manage your account and support.',
 };
 
 export default async function ProfileSettingsPage() {

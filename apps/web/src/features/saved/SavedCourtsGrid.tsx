@@ -34,15 +34,12 @@ export interface SavedCourtsGridProps {
   unsavedIds: ReadonlySet<string>;
   /** Apply an optimistic remove (true) or roll one back (false) in the parent's state. */
   onUnsavedChange: (courtId: string, unsaved: boolean) => void;
-  /** Whether this viewer carries an active membership (Task 26) — unmasks a locked court. */
-  viewerIsEntitled?: boolean;
 }
 
 export function SavedCourtsGrid({
   courts,
   unsavedIds,
   onUnsavedChange,
-  viewerIsEntitled = false,
 }: SavedCourtsGridProps) {
   const visible = courts.filter((court) => !unsavedIds.has(court.id));
 
@@ -65,7 +62,6 @@ export function SavedCourtsGrid({
         <li key={court.id}>
           <CourtCard
             court={court}
-            viewerIsEntitled={viewerIsEntitled}
             priority={index === 0}
             save={{
               initialSaved: true,

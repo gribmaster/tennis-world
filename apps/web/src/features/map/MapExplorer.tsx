@@ -68,10 +68,11 @@ export interface MapExplorerProps {
    */
   initialFilters?: CourtFilterState;
   /**
-   * Whether this viewer carries an active (non-free) membership (Task 26). Resolved
-   * server-side, once, in `app/map/page.tsx` — unmasks locked-court names/locations.
+   * Whether this viewer owns at least one edition (TASK_88). Resolved server-side,
+   * once, in `app/map/page.tsx` — drives the status banner/heading link only; per-court
+   * masking now reads each court's own `viewerHasAccess` field directly.
    */
-  viewerIsEntitled?: boolean;
+  isMember?: boolean;
   /** Whether this viewer has an active session (TASK_57). Guests never get a map. */
   signedIn: boolean;
   /** Ids of the courts this viewer has already saved — seeds every card's save button. */
@@ -80,9 +81,9 @@ export interface MapExplorerProps {
 
 type ViewerStatus = 'guest' | 'free' | 'entitled';
 
-function viewerStatus(signedIn: boolean, viewerIsEntitled: boolean): ViewerStatus {
+function viewerStatus(signedIn: boolean, isMember: boolean): ViewerStatus {
   if (!signedIn) return 'guest';
-  return viewerIsEntitled ? 'entitled' : 'free';
+  return isMember ? 'entitled' : 'free';
 }
 
 const STATUS_TEXT: Record<ViewerStatus, string> = {
@@ -189,7 +190,7 @@ export function MapExplorer({
   courts,
   pins,
   initialFilters,
-  viewerIsEntitled = false,
+  isMember = false,
   signedIn,
   savedCourtIds,
 }: MapExplorerProps) {
@@ -227,16 +228,17 @@ export function MapExplorer({
   }, [pins]);
 
   // Markers come from the SAME filtered set as the grid — plotted at approximate geo.
-  // TASK_72: a locked court for a non-entitled viewer (or any court missing approx
-  // geo) has no marker at all — `courtToMarker` returns `null` and it is filtered
-  // out here, so it is absent from the pins, the clustering, and the map modal's
-  // "nearest court" search, while still appearing as a masked card in the grid below.
+  // TASK_72 (re-sourced in TASK_88): a locked court the viewer has no access to (or any
+  // court missing approx geo) has no marker at all — `courtToMarker` returns `null` and
+  // it is filtered out here, so it is absent from the pins, the clustering, and the map
+  // modal's "nearest court" search, while still appearing as a masked card in the grid
+  // below.
   const visibleMarkers = useMemo(
     () =>
       visibleCourts
-        .map((court) => courtToMarker(court, stateBySlug, viewerIsEntitled))
+        .map((court) => courtToMarker(court, stateBySlug))
         .filter((marker): marker is MapMarker => marker !== null),
-    [visibleCourts, stateBySlug, viewerIsEntitled],
+    [visibleCourts, stateBySlug],
   );
 
   // ── Filter handlers (all purely local UI — no navigation, no repository call) ──────
@@ -263,7 +265,7 @@ export function MapExplorer({
   // across renders so the effect only runs once per modal mount.
   const handleCloseMap = useCallback(() => setMapOpen(false), []);
 
-  const status = viewerStatus(signedIn, viewerIsEntitled);
+  const status = viewerStatus(signedIn, isMember);
   const count = visibleCourts.length;
 
   return (
@@ -307,7 +309,6 @@ export function MapExplorer({
               filters={filters}
               activeCount={activeCount}
               onReset={handleReset}
-              viewerIsEntitled={viewerIsEntitled}
               signedIn={signedIn}
               savedIds={savedIds}
               onSavedChange={handleSavedChange}
@@ -330,7 +331,6 @@ export function MapExplorer({
         <MapExpandedModal
           markers={visibleMarkers}
           visibleCourts={visibleCourts}
-          viewerIsEntitled={viewerIsEntitled}
           onClose={handleCloseMap}
         />
       ) : null}

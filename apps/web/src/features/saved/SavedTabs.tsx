@@ -56,12 +56,6 @@ export interface SavedTabsProps {
    */
   savedEditorialCollections: CollectionDTO[];
   /**
-   * Whether this viewer carries an active (non-free) membership (Task 26). Resolved
-   * server-side, once, in `app/saved/page.tsx` — unmasks locked-court names/locations on
-   * the Courts tab grid and the Wishlist Map markers for an entitled viewer.
-   */
-  viewerIsEntitled?: boolean;
-  /**
    * Which tab opens initially, driven by the page's `?tab=` search param (Task 44) so
    * `/profile`'s Collections/Countries stat links can deep-link straight into the
    * matching tab. Defaults to `'courts'`, today's behaviour.
@@ -73,7 +67,6 @@ export function SavedTabs({
   savedCourts,
   savedCollections,
   savedEditorialCollections,
-  viewerIsEntitled = false,
   initialTab,
 }: SavedTabsProps) {
   const [activeTab, setActiveTab] = useState<TabId>(initialTab ?? 'courts');
@@ -233,7 +226,6 @@ export function SavedTabs({
             courts={orderedCourts}
             unsavedIds={unsavedIds}
             onUnsavedChange={handleUnsavedChange}
-            viewerIsEntitled={viewerIsEntitled}
           />
         ) : null}
         {activeTab === 'collections' ? (
@@ -268,9 +260,7 @@ export function SavedTabs({
             </div>
           </div>
         ) : null}
-        {activeTab === 'wishlist' ? (
-          <SavedWishlistMap courts={courts} viewerIsEntitled={viewerIsEntitled} />
-        ) : null}
+        {activeTab === 'wishlist' ? <SavedWishlistMap courts={courts} /> : null}
       </div>
     </div>
   );

@@ -50,23 +50,20 @@ export default async function SavedPage({
   const initialTab = parseInitialTab((await searchParams).tab);
   const repositories = await getRepositoriesForRequest();
 
-  // Task 26: alongside the two existing saved reads, also resolve this viewer's real
-  // membership so locked-court content on the Courts tab / Wishlist Map can unmask for a
-  // paying visitor. Task 42 adds a fourth read: the visitor's saved EDITORIAL collections,
-  // for the Collections tab's new "Saved Collections" section. The page is already
+  // Task 42 adds a third read: the visitor's saved EDITORIAL collections, for the
+  // Collections tab's new "Saved Collections" section. The page is already
   // guaranteed-signed-in past `loadOrSignIn`, so a failure here is a real fault, not a
-  // "logged out" case to degrade.
-  const [savedCourts, savedCollections, user, savedEditorialCollections] = await loadOrSignIn(
+  // "logged out" case to degrade. Per-court masking (TASK_88) now reads each court's own
+  // `viewerHasAccess` field, so this page no longer needs a separate `user` read.
+  const [savedCourts, savedCollections, savedEditorialCollections] = await loadOrSignIn(
     () =>
       Promise.all([
         repositories.saved.getSavedCourts(),
         repositories.saved.getSavedCollections(),
-        repositories.user.getCurrentUser(),
         repositories.saved.getSavedEditorialCollections(),
       ]),
     '/saved',
   );
-  const viewerIsEntitled = user.membership !== 'free';
 
   return (
     // Saved is private — if it rendered, the visitor is signed in. Point the Profile nav
@@ -76,7 +73,6 @@ export default async function SavedPage({
         savedCourts={savedCourts}
         savedCollections={savedCollections}
         savedEditorialCollections={savedEditorialCollections}
-        viewerIsEntitled={viewerIsEntitled}
         initialTab={initialTab}
       />
     </AppShell>

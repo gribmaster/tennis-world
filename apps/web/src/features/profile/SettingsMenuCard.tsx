@@ -1,6 +1,6 @@
-import type { MembershipStatus, UserProfileDTO } from '@tennis/contracts';
+import type { UserProfileDTO } from '@tennis/contracts';
+import { PendingLink } from '@/components/navigation';
 import { ConsultationTrigger } from '@/features/consultation';
-import { ManageBillingButton } from '@/features/billing';
 import { SignOutButton } from '@/features/auth';
 import { SettingsAccountRow } from './SettingsAccountRow';
 
@@ -12,10 +12,8 @@ import { SettingsAccountRow } from './SettingsAccountRow';
 // Every row is wired to something REAL — no inert placeholders (per
 // docs/PHASE_1_PLACEHOLDER_CTA_AUDIT.md, and TASK_14's explicit "omitted, not rendered
 // inert" instruction):
-//   • Subscription & access → ManageBillingButton (existing hosted Stripe Customer
-//     Portal, Feature 67). Subcopy reflects the real membership, not the prototype's
-//     hardcoded "Lifetime member — active" — `free`/`subscription`/`lifetime` all get
-//     their own real copy.
+//   • Maps                  → a plain link to `/membership` (TASK_88 — there is no
+//     Customer Portal to manage in a one-time-purchase model; TASK_87B removed it).
 //   • Account settings      → SettingsAccountRow, which opens the SAME EditProfileModal
 //     the Profile screen's "Edit profile" pill opens (TASK_14 decision 3 — no second
 //     settings surface).
@@ -30,12 +28,6 @@ import { SettingsAccountRow } from './SettingsAccountRow';
 // Language, Help & Support) are simply not present here — see the Settings page's own
 // header comment for the full old-row inventory.
 
-const SUBSCRIPTION_SUBCOPY: Record<MembershipStatus, string> = {
-  free: 'Free plan',
-  subscription: 'Active subscriber',
-  lifetime: 'Lifetime member — active',
-};
-
 const ROW_CLASS =
   'block w-full px-4 py-3.5 text-left transition-colors hover:bg-ink/[0.02] md:px-5 md:py-4';
 
@@ -46,9 +38,9 @@ export interface SettingsMenuCardProps {
 export function SettingsMenuCard({ user }: SettingsMenuCardProps) {
   return (
     <div className="overflow-hidden rounded-lg bg-paper md:rounded-[14px]">
-      <ManageBillingButton className={ROW_CLASS} ariaLabel="Subscription & access">
-        <RowContent label="Subscription & access" sub={SUBSCRIPTION_SUBCOPY[user.membership]} />
-      </ManageBillingButton>
+      <PendingLink href="/membership" className={ROW_CLASS}>
+        <RowContent label="Maps" sub="Unlock or view your maps" />
+      </PendingLink>
       <div className="h-px bg-hairline" />
 
       <SettingsAccountRow name={user.name} email={user.email} className={ROW_CLASS} />

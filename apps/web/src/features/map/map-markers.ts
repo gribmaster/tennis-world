@@ -28,10 +28,10 @@ export interface MapMarker {
   /** Slug — used for navigate-on-click links to `/courts/{slug}`. */
   readonly slug: string;
   /**
-   * The marker's accessible title/tooltip. This is `courtDisplay(court,
-   * viewerIsEntitled).name` — the MASKED display name (e.g. "Premium Court") for a
-   * locked court when the viewer is not entitled, or the real name when they are
-   * (Task 26). Not necessarily the court's real name.
+   * The marker's accessible title/tooltip. This is `courtDisplay(court).name` — the
+   * MASKED display name (e.g. "Premium Court") for a locked court the viewer doesn't
+   * have access to, or the real name when they do. Not necessarily the court's real
+   * name.
    */
   readonly name: string;
   /** Latitude — ALWAYS the approximate value (`approxLat`) for public maps. */
@@ -60,47 +60,45 @@ function courtState(court: Pick<CourtSummaryDTO, 'isLocked' | 'isFeatured'>): Ma
 }
 
 /**
- * Whether a court belongs on a public map surface at all for this viewer (TASK_72):
- * a locked court is excluded for a non-entitled viewer (defence in depth — the API
- * already omits its coordinates, but a locked court must never be plotted even in
- * `mock` mode, which always carries full approx geo), and ANY court with no approx
- * geo at all is excluded regardless of lock state (belt-and-braces — there is simply
- * nothing to plot). This is the ONE guard every map/distance surface in this feature
- * uses, so the rule can't drift between `courtToMarker`, the "nearby courts" distance
- * list, and the wishlist map.
+ * Whether a court belongs on a public map surface at all for this viewer (TASK_72,
+ * re-sourced in TASK_88): a locked court is excluded when the viewer doesn't have
+ * access to its edition (defence in depth — the API already omits its coordinates,
+ * but a locked court must never be plotted even in `mock` mode, which always carries
+ * full approx geo), and ANY court with no approx geo at all is excluded regardless of
+ * lock state (belt-and-braces — there is simply nothing to plot). This is the ONE
+ * guard every map/distance surface in this feature uses, so the rule can't drift
+ * between `courtToMarker`, the "nearby courts" distance list, and the wishlist map.
  */
 export function courtHasPublicGeo(
-  court: Pick<CourtSummaryDTO, 'isLocked' | 'approxLat' | 'approxLng'>,
-  viewerIsEntitled: boolean,
+  court: Pick<CourtSummaryDTO, 'isLocked' | 'viewerHasAccess' | 'approxLat' | 'approxLng'>,
 ): boolean {
-  if (court.isLocked && !viewerIsEntitled) return false;
+  if (court.isLocked && !court.viewerHasAccess) return false;
   return court.approxLat !== undefined && court.approxLng !== undefined;
 }
 
 /**
  * Build a marker for a public court, positioned from its APPROXIMATE geo — or `null`
  * when the court has nothing to plot (`courtHasPublicGeo` is false), so a locked
- * court for a non-entitled viewer is never fabricated a position (TASK_72). This is
- * the single conversion the public map surfaces (/map, Wishlist, locked Court Detail)
- * use — so "markers come from approxLat/approxLng, never exact lat/lng" is enforced
- * in one place. An optional `stateBySlug` (from the map-pins read) lets the /map
- * explorer reuse the API's authoritative pin state; otherwise it's derived from the
- * court flags.
+ * court the viewer doesn't have access to is never fabricated a position (TASK_72).
+ * This is the single conversion the public map surfaces (/map, Wishlist, locked Court
+ * Detail) use — so "markers come from approxLat/approxLng, never exact lat/lng" is
+ * enforced in one place. An optional `stateBySlug` (from the map-pins read) lets the
+ * /map explorer reuse the API's authoritative pin state; otherwise it's derived from
+ * the court flags.
  *
- * `viewerIsEntitled` (Task 26, default `false`) is forwarded to `courtDisplay` so the
- * marker's name is unmasked for a viewer this page has determined carries an active
- * membership — the same entitlement-aware presentation every other court surface applies.
+ * The marker's name comes from `courtDisplay(court)`, which already reads the
+ * court's own `viewerHasAccess` field (TASK_88) — the same per-viewer presentation
+ * every other court surface applies.
  */
 export function courtToMarker(
   court: CourtSummaryDTO,
   stateBySlug?: Map<string, MapMarkerState>,
-  viewerIsEntitled = false,
 ): MapMarker | null {
-  if (!courtHasPublicGeo(court, viewerIsEntitled)) return null;
+  if (!courtHasPublicGeo(court)) return null;
   return {
     id: court.id,
     slug: court.slug,
-    name: courtDisplay(court, viewerIsEntitled).name,
+    name: courtDisplay(court).name,
     lat: court.approxLat as number,
     lng: court.approxLng as number,
     state: stateBySlug?.get(court.slug) ?? courtState(court),
