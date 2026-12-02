@@ -9,10 +9,17 @@
 // unit-testable (Phase 1 §1.2). The class is exported; wiring it into the app is
 // the factory's job (a later feature), not this file's.
 
-import { COLLECTION_COURTS, COURTS, editionSlugForCountry } from '@tennis/mock-data';
+import {
+  COLLECTION_COURTS,
+  COURTS,
+  DEFAULT_MOCK_USER,
+  editionSlugForCountry,
+} from '@tennis/mock-data';
 import type {
   CourtDTO,
   CourtSummaryDTO,
+  EditionDTO,
+  EditionsResponseDTO,
   ExactLocationDTO,
   MapPinDTO,
 } from '@tennis/contracts';
@@ -42,6 +49,11 @@ function toSummary(court: MockCourt): CourtSummaryDTO {
     // TASK_85 — derived from the country's continent (see editionSlugForCountry);
     // there is no Middle East in the mock dataset.
     editionSlug: editionSlugForCountry(court.country),
+    // TASK_86 — mock mode has no real entitlement system (Decision #11):
+    // `DEFAULT_MOCK_USER` is always 'free', so this collapses to `!isLocked`,
+    // but is written against the real rule so it would track a non-free mock
+    // user if one is ever introduced.
+    viewerHasAccess: DEFAULT_MOCK_USER.membership !== 'free' || !court.isLocked,
     // Canonical order is already applied by the `COURTS` export (mock-data).
     tags: court.tags,
     heroImageUrl: court.heroImageUrl,
@@ -50,6 +62,40 @@ function toSummary(court: MockCourt): CourtSummaryDTO {
     approxLat: court.approxLat,
     approxLng: court.approxLng,
   };
+}
+
+// TASK_86 — fixed edition fixtures mirroring the API migration's six seeded
+// Edition rows EXACTLY (id/slug/name/status/sortOrder — see CLAUDE.md §13):
+// only `europe` is `live` (priced, as a fixture — the real migration seeds it
+// priceless; this mock gives it a price so `purchasable` has something to show).
+// `middle-east` has no mock country (same as the real dataset) so its counts
+// are always zero. `owned`/`previewImageUrl` are computed per-request below.
+const MOCK_EDITIONS = [
+  { id: 'edition_europe', slug: 'europe', name: 'Europe', status: 'live', sortOrder: 10, priceCents: 4900 },
+  { id: 'edition_asia', slug: 'asia', name: 'Asia', status: 'coming_soon', sortOrder: 20, priceCents: null },
+  {
+    id: 'edition_middle_east',
+    slug: 'middle-east',
+    name: 'Middle East',
+    status: 'coming_soon',
+    sortOrder: 30,
+    priceCents: null,
+  },
+  { id: 'edition_americas', slug: 'americas', name: 'Americas', status: 'coming_soon', sortOrder: 40, priceCents: null },
+  { id: 'edition_africa', slug: 'africa', name: 'Africa', status: 'coming_soon', sortOrder: 50, priceCents: null },
+  { id: 'edition_oceania', slug: 'oceania', name: 'Oceania', status: 'coming_soon', sortOrder: 60, priceCents: null },
+] as const satisfies ReadonlyArray<{
+  id: string;
+  slug: string;
+  name: string;
+  status: 'live' | 'coming_soon';
+  sortOrder: number;
+  priceCents: number | null;
+}>;
+
+/** Same label format as the API (`editions.service.ts`): whole euros, no decimals. */
+function formatPriceLabel(amountCents: number): string {
+  return `€${(amountCents / 100).toFixed(amountCents % 100 === 0 ? 0 : 2)}`;
 }
 
 /** Slugs of courts that belong to the given collection, per the membership map. */
@@ -169,6 +215,44 @@ export class MockCourtRepository implements CourtRepository {
    */
   async getExactLocation(_slug: string): Promise<ExactLocationDTO | null> {
     return null;
+  }
+
+  /**
+   * TASK_86 — GET /v1/editions mock mirror. `owned` is the mock's single global
+   * "entitled or not" flag (same as `getExactLocation`'s header: `DEFAULT_MOCK_USER`
+   * is always 'free', so this is always `false` today). `bundle` stays `null` here
+   * because fewer than 2 fixture editions are `live` (the real rule requires ≥2) —
+   * same condition the API applies, just never satisfied by this fixture set.
+   */
+  async listEditions(): Promise<EditionsResponseDTO> {
+    const owned = DEFAULT_MOCK_USER.membership !== 'free';
+    const editions: EditionDTO[] = MOCK_EDITIONS.map((edition) => {
+      const editionCourts = this.courts.filter(
+        (c) => editionSlugForCountry(c.country) === edition.slug,
+      );
+      const locked = owned ? 0 : editionCourts.filter((c) => c.isLocked).length;
+      const firstFree = editionCourts.find((c) => !c.isLocked);
+      return {
+        id: edition.id,
+        slug: edition.slug,
+        name: edition.name,
+        status: edition.status,
+        sortOrder: edition.sortOrder,
+        owned,
+        purchasable: edition.status === 'live' && edition.priceCents !== null && !owned,
+        price:
+          edition.priceCents !== null
+            ? { amountCents: edition.priceCents, currency: 'EUR', label: formatPriceLabel(edition.priceCents) }
+            : null,
+        courts: {
+          total: editionCourts.length,
+          open: editionCourts.length - locked,
+          locked,
+        },
+        previewImageUrl: firstFree?.heroImageUrl ?? null,
+      };
+    });
+    return { editions, bundle: null };
   }
 
   private matchesQuery(court: MockCourt, q: string): boolean {

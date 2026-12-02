@@ -174,7 +174,11 @@ export class AuthService {
     email: string,
     name: string | null,
   ): Promise<AuthSessionDTO> {
-    const entitlement = await this.entitlements.getEffectiveEntitlement(userId);
+    const [entitlement, access] = await Promise.all([
+      this.entitlements.getEffectiveEntitlement(userId),
+      this.entitlements.getAccess(userId),
+    ]);
+    const editionOwnership = await this.entitlements.resolveOwnedEditionSlugs(access);
     const payload: AccessTokenPayload = { sub: userId, email };
     const accessToken = this.jwt.sign(payload, {
       secret: this.config.jwtSecret,
@@ -185,7 +189,12 @@ export class AuthService {
     ).toISOString();
 
     return {
-      user: toUserProfileDTO({ id: userId, name, email }, entitlement.membership, entitlement),
+      user: toUserProfileDTO(
+        { id: userId, name, email },
+        entitlement.membership,
+        entitlement,
+        editionOwnership,
+      ),
       accessToken,
       expiresAt,
     };

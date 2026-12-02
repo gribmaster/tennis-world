@@ -13,6 +13,7 @@ import { CurrentUser } from '../auth/auth.guard';
 import { OptionalAuthGuard } from '../auth/optional-auth.guard';
 import type { AuthContext } from '../auth/auth.types';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import type { EditionAccess } from '../entitlements/edition-access';
 import { parseCourtListQuery, parseMapEditionQuery } from './courts.dto';
 import { CourtsService } from './courts.service';
 
@@ -29,12 +30,13 @@ import { CourtsService } from './courts.service';
 // the single-segment `:slug`. Keeping the literal route first is the safe Nest
 // idiom regardless.
 //
-// VIEWER-AWARE REDACTION (TASK_72): every route here carries `OptionalAuthGuard`
-// (never 401s — see that guard's header) so `@CurrentUser()` resolves to the real
-// signed-in viewer when one is present, `undefined` for a guest/invalid/expired
-// token. `viewerEntitled` is derived ONCE per request via `EntitlementsService` —
-// the SAME single gate every other entitlement check in this codebase uses — and
-// forwarded to the service, which forwards it to the mapper's `redactCourtGeo`.
+// VIEWER-AWARE REDACTION (TASK_72, widened by TASK_86 to per-edition access): every
+// route here carries `OptionalAuthGuard` (never 401s — see that guard's header) so
+// `@CurrentUser()` resolves to the real signed-in viewer when one is present,
+// `undefined` for a guest/invalid/expired token. `access` (an `EditionAccess`) is
+// derived ONCE per request via `EntitlementsService.getAccess` — the SAME single
+// gate every other access check in this codebase uses — and forwarded to the
+// service, which forwards it to the mapper's `canOpenCourt`/`redactCourtGeo`.
 // `Cache-Control`/`Vary` are set because the response now depends on the viewer:
 // no shared/CDN cache may serve a member's response to a guest or vice versa.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -50,9 +52,9 @@ export class CourtsController {
     private readonly entitlements: EntitlementsService,
   ) {}
 
-  /** Resolves the real per-viewer entitlement for the optional-viewer guard's result. */
-  private viewerEntitled(user: AuthContext | undefined): Promise<boolean> {
-    return user ? this.entitlements.isEntitled(user.userId) : Promise.resolve(false);
+  /** Resolves the real per-viewer edition access for the optional-viewer guard's result. */
+  private viewerAccess(user: AuthContext | undefined): Promise<EditionAccess> {
+    return this.entitlements.getAccess(user?.userId ?? null);
   }
 
   /** GET /v1/courts?country=&region=&collection=&surface=&access=&indoorOutdoor=&scenic=&featured=&tags=&q=&limit= */
@@ -63,7 +65,7 @@ export class CourtsController {
     @Query() query: Record<string, unknown>,
     @CurrentUser() user: AuthContext | undefined,
   ): Promise<CourtSummaryDTO[]> {
-    return this.courts.list(parseCourtListQuery(query), await this.viewerEntitled(user));
+    return this.courts.list(parseCourtListQuery(query), await this.viewerAccess(user));
   }
 
   /** GET /v1/courts/map?edition= — declared before `:slug` so it is not swallowed by it. */
@@ -74,7 +76,7 @@ export class CourtsController {
     @Query() query: Record<string, unknown>,
     @CurrentUser() user: AuthContext | undefined,
   ): Promise<MapPinDTO[]> {
-    return this.courts.getMapPins(await this.viewerEntitled(user), parseMapEditionQuery(query));
+    return this.courts.getMapPins(await this.viewerAccess(user), parseMapEditionQuery(query));
   }
 
   /** GET /v1/courts/:slug/related?limit=4 */
@@ -86,7 +88,7 @@ export class CourtsController {
     @Query('limit', new DefaultValuePipe(4), ParseIntPipe) limit: number,
     @CurrentUser() user: AuthContext | undefined,
   ): Promise<CourtSummaryDTO[]> {
-    return this.courts.getRelated(slug, await this.viewerEntitled(user), limit);
+    return this.courts.getRelated(slug, await this.viewerAccess(user), limit);
   }
 
   /** GET /v1/courts/:slug — 404 if no published court matches. */
@@ -97,6 +99,6 @@ export class CourtsController {
     @Param('slug') slug: string,
     @CurrentUser() user: AuthContext | undefined,
   ): Promise<CourtDTO> {
-    return this.courts.getBySlug(slug, await this.viewerEntitled(user));
+    return this.courts.getBySlug(slug, await this.viewerAccess(user));
   }
 }

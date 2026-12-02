@@ -43,6 +43,7 @@
 import type {
   CourtDTO,
   CourtSummaryDTO,
+  EditionsResponseDTO,
   ExactLocationDTO,
   MapPinDTO,
 } from '@tennis/contracts';
@@ -159,5 +160,10 @@ export class HttpCourtRepository implements CourtRepository {
       if (err instanceof HttpError && err.status === 403) return null;
       throw err;
     }
+  }
+
+  /** GET /v1/editions — viewer-aware (forwards `this.auth` so `owned`/`purchasable` reflect the real caller). */
+  async listEditions(): Promise<EditionsResponseDTO> {
+    return getJson<EditionsResponseDTO>('/editions', this.auth);
   }
 }

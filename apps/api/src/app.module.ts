@@ -12,6 +12,7 @@ import { BillingModule } from './billing/billing.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { AdminModule } from './admin/admin.module';
+import { EditionsModule } from './editions/editions.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { AdminModule } from './admin/admin.module';
     MeModule,
     BillingModule,
     WebhooksModule,
+    EditionsModule,
     // TASK_73 — a DynamicModule (not the bare class): registers NO routes at
     // all in production with no ADMIN_JWT_SECRET set. See admin.module.ts.
     AdminModule.register(),

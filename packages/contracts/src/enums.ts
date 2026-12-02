@@ -84,6 +84,9 @@ export const EntitlementKind = z.enum([
   'subscription',
   'promo_unlock',
   'manual_grant',
+  // TASK_86 — one Edition's worth of access. Requires `editionId` (DB CHECK);
+  // every other kind forbids it (null = all editions). See CLAUDE.md §13 "Access".
+  'edition_unlock',
 ]);
 export type EntitlementKind = z.infer<typeof EntitlementKind>;
 

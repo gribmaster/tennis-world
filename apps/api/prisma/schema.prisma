@@ -100,6 +100,12 @@ enum EntitlementKind {
   subscription
   promo_unlock
   manual_grant
+  // TASK_86 — one Edition's worth of access. `editionId` is REQUIRED for this
+  // kind and FORBIDDEN for every other kind (DB CHECK constraint,
+  // migration 20261202140000_add_entitlement_edition_id). `editionId = null`
+  // on every other kind means "all editions, including editions created
+  // later" (CLAUDE.md §13 "Access").
+  edition_unlock
 }
 
 enum EntitlementStatus {
@@ -151,6 +157,11 @@ model Edition {
   // Server/admin only — NEVER in any public response.
   stripePriceId String?
   countries     Country[]
+  // TASK_86 — edition_unlock Entitlement rows granting access to this one
+  // Edition. `onDelete: Restrict` on the Entitlement side (see that model) —
+  // no endpoint ever deletes an Edition, so this is never exercised in
+  // practice, but it is the correct guarantee.
+  entitlements  Entitlement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -379,9 +390,17 @@ model Entitlement {
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
 
+  // TASK_86 — set ONLY for kind=edition_unlock (DB CHECK constraint enforces
+  // this both ways: required when edition_unlock, forbidden otherwise).
+  // `onDelete: Restrict` because no endpoint ever deletes an Edition anyway
+  // (CLAUDE.md §13) — an entitlement must never be left dangling.
+  editionId String?
+  edition   Edition? @relation(fields: [editionId], references: [id], onDelete: Restrict)
+
   @@index([userId, status])
   @@index([providerCustomerId])
   @@index([providerSubscriptionId])
+  @@index([editionId])
 }
 
 // Phase-5 groundwork (Feature 61) — webhook idempotency ledger. The webhook handler

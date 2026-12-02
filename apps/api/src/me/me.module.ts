@@ -35,10 +35,10 @@ import { SavedCollectionsService } from './saved-collections.service';
 // verify path uses, so /v1/me and the verify response always agree.
 //
 // Feature 63 adds the protected exact-coordinate unlock (GET /v1/me/courts/:slug/
-// exact-location). Its ExactLocationService reuses EntitlementsService.isEntitled (the
-// same gate Feature 62 wired) and a PRIVATE exact select from courts.mapper.ts (a pure
+// exact-location). Its ExactLocationService reuses EntitlementsService.getAccess
+// (TASK_86) + canOpenCourt and a PRIVATE exact select from courts.mapper.ts (a pure
 // function import — no CourtsModule provider dependency), so the public court selects
-// stay untouched and coords leave the DB only on this guarded, entitled path.
+// stay untouched and coords leave the DB only on this guarded, access-gated path.
 //
 // Task 42 adds the saved-EDITORIAL-collections surface (GET/POST/DELETE
 // /v1/me/saved-collections) — the same standalone-heart shape as Feature 54's

@@ -107,7 +107,15 @@ seeded editions + the `Country.editionId` NOT NULL guarantee, auth/CSRF/role on 
 new admin routes, edition create/list/patch incl. the live-needs-price 422 gate, the
 country-move route and its effect on `GET /v1/courts`' `editionSlug`/`edition=`, `sort=
 free_first`, the `stripePriceId` public-leak guard, and that country creation (admin geo +
-court import) defaults `editionId` from the continent; same skip policy).
+court import) defaults `editionId` from the continent; same skip policy),
+`verify:edition-access` (TASK_86, 116 checks — the `canOpenCourt` pure-function truth
+table; `viewerHasAccess`/redaction/map-pin-exclusion across `GET /v1/courts`,
+`/courts/:slug`, `/courts/map`; the exact-location 401/403/200 gate by edition
+ownership; collections/saved-courts edition-scoped locking; `GET /v1/me`'s
+`ownedEditionSlugs`/`ownsAllEditions`; `GET /v1/editions`'s owned/purchasable/price/
+counts/previewImageUrl/bundle; the `Entitlement` CHECK + FK constraints; and the
+`DEV_FORCE_MEMBERSHIP` mapping via spawned child instances; same skip policy, run with
+`COURT_IMAGE_STORAGE=local`).
 
 `pnpm --filter @tennis/admin …`: `verify:admin-ui` (TASK_74 + TASK_77 + TASK_78, 58 checks — the
 maps-link parser, the slug helper against the API's own `slugify`, the data-provider's
@@ -836,3 +844,82 @@ wires entitlement/purchase to an edition).
   `stripePriceId` leak guard, country-create edition defaults) — see §2. Regression:
   `verify:admin-courts`, `verify:admin-court-import`, `verify:api-parity`,
   `verify:court-geo-redaction`, `verify:effective-entitlement`.
+
+### Access (TASK_86)
+
+Replaces the old binary "entitled or not" gate with **"which editions does this user
+own"**. No purchase flow (TASK_87) and no web UI (TASK_88–90) — API/contracts/mock-data
+only.
+
+- **Rule**: a court can be opened iff `!court.isLocked || access.allEditions ||
+  access.editionIds.has(court.country.editionId)` — the ONE place this lives is
+  `canOpenCourt` (`apps/api/src/entitlements/edition-access.ts`, a pure function; also
+  exports `ownsEdition`, `NO_ACCESS`, `ALL_ACCESS`, `type EditionAccess`). Every
+  court-access gate in the API (courts list/detail/map/related, saved-courts,
+  user-collections, exact-location) calls this — never an inlined copy.
+- **`EntitlementsService.getAccess(userId: string | null): Promise<EditionAccess>`**
+  (`entitlements.service.ts`) is the ONE place access is computed. `userId === null`
+  (anonymous) short-circuits to `NO_ACCESS` with no DB read, before the
+  `DEV_FORCE_MEMBERSHIP` check — matching the pre-TASK_86 behavior where an anonymous
+  viewer never consulted the override either. Otherwise it shares the EXACT "active row"
+  query (`status: 'active'`, `startsAt <= now`, `expiresAt === null || expiresAt > now`)
+  with `getEffectiveEntitlement` via the private `queryActiveRows` helper — not a
+  re-implementation. `allEditions` is true iff any active row has `editionId === null`
+  (every kind other than `edition_unlock` grants every edition, including ones created
+  later); `editionIds` collects the `editionId` of every active `edition_unlock` row.
+  `DEV_FORCE_MEMBERSHIP` maps the same way it always has: `subscribed` → `ALL_ACCESS`,
+  `free` → `NO_ACCESS`, checked BEFORE the DB read. **`isEntitled` is removed** — every
+  former call site now calls `getAccess` + `canOpenCourt`/`ownsEdition`.
+  `getEffectiveEntitlement` and its "strongest row" display semantics are UNCHANGED (it
+  stays the source for `UserProfileDTO.membership`/`activeUntil`/`cancelAtPeriodEnd`).
+- **Entitlement rows**: new `EntitlementKind` value `edition_unlock` — requires
+  `editionId` (one Edition). Every other kind FORBIDS `editionId` (must be `null` = all
+  editions). Enforced by a DB CHECK constraint (`Entitlement_kind_editionId_check`,
+  migration `20261202140000_add_entitlement_edition_id`; the enum value itself is a
+  separate prior migration, `20261202130000_add_edition_unlock_entitlement_kind` —
+  Postgres refuses to use a newly-added enum value in the same transaction that added
+  it). `Entitlement.editionId` FK → `Edition`, `onDelete: Restrict` (no endpoint ever
+  deletes an Edition).
+- **Public DTO additions** (additive, `packages/contracts`):
+  - `CourtSummaryDTO.viewerHasAccess: boolean` (required, always present) — `isLocked`
+    keeps meaning "premium court" (static); this is `canOpenCourt`'s per-viewer result.
+    `CourtDTO` inherits it. **`MapPinDTO` deliberately does NOT get it** — the API
+    already excludes a locked court's pin from `GET /v1/courts/map` when the viewer
+    can't open it, so the field would always read `true` there.
+  - `UserProfileDTO.ownedEditionSlugs: string[]` / `ownsAllEditions: boolean` (both
+    OPTIONAL on the contract — mock data and other non-live callers don't have to set
+    them — but ALWAYS populated by the live `/v1/auth/verify` and GET/PATCH `/v1/me`
+    paths, via `EntitlementsService.resolveOwnedEditionSlugs`, which lives on
+    `EntitlementsService` rather than `EditionsService` so `AuthModule`/`MeModule` need
+    no new import edge).
+- **`GET /v1/editions`** (`apps/api/src/editions/`, `@OptionalAuthGuard`, `Cache-Control:
+  private, no-store` + `Vary: Cookie, Authorization` — the response is viewer-aware).
+  `EditionsResponseDTO = { editions: EditionDTO[], bundle: BundleDTO | null }`.
+  `EditionDTO` carries `owned`/`purchasable`/`price` (server-formatted `label`, e.g.
+  `€49`/`€49.90`, never locale-dependent)/`courts: {total,open,locked}`/
+  `previewImageUrl` (the edition's first published FREE court's hero image by
+  `seedOrder`, `null` if none — never a locked court's image). `stripePriceId` NEVER
+  appears on this DTO (admin-only, same rule as `AdminEditionDTO`). `bundle` (the
+  "own every edition" one-time purchase) is non-null only when BOTH
+  `ALL_EDITIONS_PRICE_CENTS` + `STRIPE_PRICE_ALL_EDITIONS` are configured (boot-time
+  refusal if only one is set — `apps/api/src/editions/bundle.config.ts`) AND ≥2 editions
+  are `live`. No purchase endpoint exists yet (TASK_87).
+- **Web data layer only** (no UI, no page/component touched): `CourtRepository` gains
+  `listEditions(): Promise<EditionsResponseDTO>` (mock + HTTP implementations);
+  `MockCourtRepository`/`mock-saved.repository.ts`'s `toSummary` set
+  `viewerHasAccess` from the single global mock "entitled or not" flag
+  (`DEFAULT_MOCK_USER.membership !== 'free' || !isLocked` — always `!isLocked` today,
+  since the mock user is always `free`). `verify:api-parity` compares `GET /v1/editions`
+  shape/ordering between the mock and the live API; `price`/`purchasable` are
+  intentionally excluded from that diff (the mock fixture deliberately gives its one
+  `live` edition a price while a freshly seeded dev DB leaves Europe price-less by
+  design — diffing it would assert a fixture coincidence, not a contract).
+- `pnpm --filter @tennis/api verify:edition-access` (TASK_86, 116 checks) is this
+  feature's primary test coverage (the `canOpenCourt` truth table, public court
+  endpoints' `viewerHasAccess`/redaction/map-pin-exclusion, the exact-location gate,
+  collections/saved-courts edition-scoped locking, `GET /v1/me`, `GET /v1/editions`
+  incl. the bundle, the DB CHECK/FK constraints, and the `DEV_FORCE_MEMBERSHIP` mapping
+  via spawned child instances) — see §2. Regression: `verify:editions`,
+  `verify:effective-entitlement`, `verify:court-geo-redaction`, `verify:exact-location`,
+  `verify:admin-courts`, `verify:admin-court-import`, `verify:api-parity`,
+  `verify:api-auth`, `verify:web-profile`, `verify:admin-ui`.

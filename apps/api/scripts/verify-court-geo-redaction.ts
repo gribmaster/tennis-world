@@ -448,11 +448,17 @@ async function main(): Promise<void> {
       string,
       unknown
     >;
-    const { approxLat: _a, approxLng: _b, ...entitledWithoutApprox } = entitledDetail;
+    // TASK_86 — `viewerHasAccess` is ALSO expected to differ between these two
+    // viewers on a LOCKED court (`canOpenCourt`'s per-viewer result: false for
+    // free, true for entitled) — so it is stripped from both sides alongside
+    // approxLat/approxLng, same as the existing normalization.
+    const { approxLat: _a, approxLng: _b, viewerHasAccess: _c, ...entitledWithoutApprox } =
+      entitledDetail;
+    const { viewerHasAccess: _d, ...freeDetailWithoutAccess } = freeDetail;
     expectTrue(
-      'redaction changes ONLY approxLat/approxLng — every other field is identical',
-      JSON.stringify(freeDetail) === JSON.stringify(entitledWithoutApprox),
-      `free:     ${JSON.stringify(freeDetail)}\nentitled: ${JSON.stringify(entitledWithoutApprox)}`,
+      'redaction changes ONLY approxLat/approxLng/viewerHasAccess — every other field is identical',
+      JSON.stringify(freeDetailWithoutAccess) === JSON.stringify(entitledWithoutApprox),
+      `free:     ${JSON.stringify(freeDetailWithoutAccess)}\nentitled: ${JSON.stringify(entitledWithoutApprox)}`,
     );
   }
 

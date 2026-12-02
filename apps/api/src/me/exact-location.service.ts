@@ -10,6 +10,7 @@ import {
   toExactLocationDTO,
 } from '../courts/courts.mapper';
 import { EntitlementsService } from '../entitlements/entitlements.service';
+import { canOpenCourt } from '../entitlements/edition-access';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ExactLocationService — the FIRST exact-coordinate unlock surface (Feature 63,
@@ -27,8 +28,8 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 // misleading 403. The 401 case never reaches this service: the controller's
 // `AuthGuard` rejects missing/invalid/expired credentials before the handler runs.
 //
-// ENTITLEMENT is read through the single `EntitlementsService.isEntitled(userId)` gate
-// (Feature 62) — never a re-implemented `status === 'active'` check (intake §3, §3.4).
+// ACCESS (TASK_86) is read through the single `EntitlementsService.getAccess(userId)`
+// + `canOpenCourt` gate — never a re-implemented check.
 //
 // MASKING: the exact read uses the PRIVATE `courtExactLocationSelect` (courts.mapper.ts),
 // which is wholly separate from the public summary/detail/map selects — those stay
@@ -67,15 +68,16 @@ export class ExactLocationService {
       throw new NotFoundException(`Court "${slug}" not found.`);
     }
 
-    // 2. Entitlement gate — ONLY for premium content. A free court's exact location is
+    // 2. Access gate — ONLY for premium content. A free court's exact location is
     //    not paywalled at all; `isLocked` (content classification) decides whether the
     //    gate even applies, matching the mask rule every card already uses
     //    (`court-display.ts`: `mask = court.isLocked && !viewerIsEntitled`). A real,
-    //    LOCKED court for a non-entitled user is a 403 (NOT 404 — existence is already
+    //    LOCKED court the viewer cannot open is a 403 (NOT 404 — existence is already
     //    public).
-    if (court.isLocked && !(await this.entitlements.isEntitled(userId))) {
+    const access = await this.entitlements.getAccess(userId);
+    if (!canOpenCourt(access, { isLocked: court.isLocked, editionId: court.country.editionId })) {
       throw new ForbiddenException(
-        'An active membership is required to view exact court coordinates.',
+        'An active membership for this edition is required to view exact court coordinates.',
       );
     }
 

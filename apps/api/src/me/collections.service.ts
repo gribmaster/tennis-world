@@ -88,15 +88,15 @@ export class CollectionsService {
    * (create appends). Returns `[]` when the user has no folders.
    */
   async listCollections(userId: string): Promise<UserCollectionDTO[]> {
-    const [rows, viewerEntitled] = await Promise.all([
+    const [rows, access] = await Promise.all([
       this.prisma.userCollection.findMany({
         where: { userId },
         orderBy: { createdAt: 'asc' },
         ...collectionWithCourtsArgs,
       }),
-      this.entitlements.isEntitled(userId),
+      this.entitlements.getAccess(userId),
     ]);
-    return rows.map((row) => toUserCollectionDTO(row, viewerEntitled));
+    return rows.map((row) => toUserCollectionDTO(row, access));
   }
 
   /**
@@ -109,17 +109,17 @@ export class CollectionsService {
     userId: string,
     slug: string,
   ): Promise<UserCollectionWithCourtsDTO> {
-    const [row, viewerEntitled] = await Promise.all([
+    const [row, access] = await Promise.all([
       this.prisma.userCollection.findUnique({
         where: { userId_slug: { userId, slug } },
         ...collectionWithCourtsArgs,
       }),
-      this.entitlements.isEntitled(userId),
+      this.entitlements.getAccess(userId),
     ]);
     if (!row) {
       throw new NotFoundException(`Collection "${slug}" not found.`);
     }
-    return toUserCollectionWithCourtsDTO(row, viewerEntitled);
+    return toUserCollectionWithCourtsDTO(row, access);
   }
 
   /**
@@ -164,7 +164,7 @@ export class CollectionsService {
       // A brand-new folder has no members yet, so entitlement can't affect this
       // response — resolved anyway to keep every mapper call on the same required
       // parameter, never a shortcut a future change to this method could forget.
-      return toUserCollectionDTO(row, await this.entitlements.isEntitled(userId));
+      return toUserCollectionDTO(row, await this.entitlements.getAccess(userId));
     } catch (err) {
       // P2003 = FK violation: the authed user row was deleted since the token was
       // minted → stale auth context (same staleness rule MeService/SavedCourtsService
@@ -202,15 +202,15 @@ export class CollectionsService {
     }
 
     const slug = await this.deriveUniqueSlug(userId, name, existing.slug);
-    const [row, viewerEntitled] = await Promise.all([
+    const [row, access] = await Promise.all([
       this.prisma.userCollection.update({
         where: { id },
         data: { name, slug },
         ...collectionWithCourtsArgs,
       }),
-      this.entitlements.isEntitled(userId),
+      this.entitlements.getAccess(userId),
     ]);
-    return toUserCollectionDTO(row, viewerEntitled);
+    return toUserCollectionDTO(row, access);
   }
 
   /**
@@ -327,19 +327,19 @@ export class CollectionsService {
     userId: string,
     collectionId: string,
   ): Promise<UserCollectionWithCourtsDTO> {
-    const [row, viewerEntitled] = await Promise.all([
+    const [row, access] = await Promise.all([
       this.prisma.userCollection.findUnique({
         where: { id: collectionId },
         ...collectionWithCourtsArgs,
       }),
-      this.entitlements.isEntitled(userId),
+      this.entitlements.getAccess(userId),
     ]);
     if (!row) {
       // Practically unreachable — we just verified ownership — but keeps the return
       // type honest if the row vanished between calls.
       throw new NotFoundException(`Collection "${collectionId}" not found.`);
     }
-    return toUserCollectionWithCourtsDTO(row, viewerEntitled);
+    return toUserCollectionWithCourtsDTO(row, access);
   }
 
   /** Map a create-time FK violation (deleted user) to 401; rethrow anything else. */

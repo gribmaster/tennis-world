@@ -12,7 +12,8 @@ import {
 // "is this user premium?" imports THIS module rather than re-implementing the rule:
 //   - AuthModule    — /v1/auth/verify embeds the user's membership in AuthSessionDTO.
 //   - MeModule      — GET/PATCH /v1/me return the user's real membership.
-//   - (later) Courts/Me exact-location — calls `isEntitled` to gate exact coords (F63).
+//   - CourtsModule/MeModule — call `getAccess` + `canOpenCourt` (TASK_86) to gate
+//     exact coords and premium content by edition ownership.
 //
 // No controller: the service is internal-only (no /v1/entitlements/* endpoint — out of
 // scope). PrismaService is global (PrismaModule), so it needs no import here — same

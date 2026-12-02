@@ -6,6 +6,7 @@ import type {
   ExactLocationDTO,
   MapPinDTO,
 } from '@tennis/contracts';
+import { canOpenCourt, type EditionAccess } from '../entitlements/edition-access';
 import { orderCourtTags } from './court-tags';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -23,14 +24,18 @@ import { orderCourtTags } from './court-tags';
 // never geo, Risk #17). The detail mapper (CourtDTO) leaves `lat`/`lng` undefined
 // in Phase 2 (no entitlement system yet → every request is non-entitled).
 //
-// APPROX-GEO REDACTION (TASK_72) — `approxLat`/`approxLng` are always-public ONLY
-// for an unlocked court. For `court.isLocked`, they are withheld from a viewer who
-// is not currently entitled: not sent as `null`/`0`, the keys are simply ABSENT
-// from the response. `redactCourtGeo` is the ONE function that applies this rule,
-// and `toCourtSummaryDTO`/`toCourtDTO` take `viewerEntitled` as a REQUIRED
+// APPROX-GEO REDACTION (TASK_72, widened by TASK_86) — `approxLat`/`approxLng` are
+// always-public ONLY for an unlocked court. For `court.isLocked`, they are withheld
+// from a viewer who cannot OPEN this specific court (`canOpenCourt`, edition-access.ts):
+// not sent as `null`/`0`, the keys are simply ABSENT from the response.
+// `redactCourtGeo` is the ONE function that applies this rule, and
+// `toCourtSummaryDTO`/`toCourtDTO` take `access: EditionAccess` as a REQUIRED
 // parameter (not optional, not a separate post-processing step) specifically so a
 // new producer cannot compile without deciding what to pass — see each call site
 // (`courts.service.ts`, `me/saved-courts.service.ts`, `me/collections.mapper.ts`).
+// `viewerHasAccess` (TASK_86, `CourtSummaryDTO`/`CourtDTO`) is `canOpenCourt`'s
+// result, always present (= the mask boolean's negation on a locked court; always
+// true on an unlocked one).
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── Public selects (lat/lng intentionally absent) ────────────────────────────
@@ -46,7 +51,13 @@ export const courtSummarySelect = {
   // TASK_85 — the court's country also carries its Edition's slug (always
   // present: every Country belongs to exactly one Edition). Never selects
   // `edition.stripePriceId`/anything else admin-only — just the public slug.
-  country: { select: { name: true, edition: { select: { slug: true } } } },
+  // TASK_86 — `country.editionId` (the denormalized FK scalar, not a joined
+  // field) is ALSO selected: `canOpenCourt` needs the edition's id (not its
+  // slug) to check against `EditionAccess.editionIds`. Never exposed on the
+  // DTO itself — only consumed by the mapper to compute `viewerHasAccess`.
+  country: {
+    select: { name: true, editionId: true, edition: { select: { slug: true } } },
+  },
   region: { select: { name: true } },
   surface: true,
   setting: true,
@@ -110,6 +121,8 @@ export const courtExactLocationSelect = {
   lat: true,
   lng: true,
   mapLinkUrl: true,
+  // TASK_86 — needed for the gate's `canOpenCourt` check; never on `ExactLocationDTO`.
+  country: { select: { editionId: true } },
 } satisfies Prisma.CourtSelect;
 
 // ── Row payload types (derived from the selects → cannot contain lat/lng) ─────
@@ -130,8 +143,12 @@ function heroUrl(images: { url: string }[]): string {
 
 export function toCourtSummaryDTO(
   row: CourtSummaryRow,
-  viewerEntitled: boolean,
+  access: EditionAccess,
 ): CourtSummaryDTO {
+  const viewerHasAccess = canOpenCourt(access, {
+    isLocked: row.isLocked,
+    editionId: row.country.editionId,
+  });
   // Typed explicitly (rather than inlined into redactCourtGeo's generic call) so
   // `mapCoords` is checked against the contract's `[number, number]` tuple here —
   // a generic call site would otherwise widen the two-element array literal to
@@ -150,6 +167,10 @@ export function toCourtSummaryDTO(
     isFeatured: row.isFeatured,
     isLocked: row.isLocked,
     editionSlug: row.country.edition.slug,
+    // TASK_86 — `canOpenCourt`'s result: whether THIS viewer can open THIS
+    // court. `isLocked` keeps meaning "premium court" (static); this is the
+    // per-viewer answer.
+    viewerHasAccess,
     tags: orderCourtTags(row.tags),
     heroImageUrl: heroUrl(row.images),
     mapCoords: [row.mapX, row.mapY],
@@ -157,21 +178,23 @@ export function toCourtSummaryDTO(
     approxLat: row.approxLat,
     approxLng: row.approxLng,
   };
-  return redactCourtGeo(dto, viewerEntitled);
+  return redactCourtGeo(dto, viewerHasAccess);
 }
 
 /**
- * TASK_72 — the one place `approxLat`/`approxLng` are withheld. For
- * `dto.isLocked && !viewerEntitled`, the two keys are OMITTED from the returned
- * object entirely (not set to `undefined`/`null` — genuinely absent, so a
- * recursive key scan of the serialized JSON finds nothing). Every other field is
- * untouched. Unlocked courts and entitled viewers always keep both keys.
+ * TASK_72 (widened by TASK_86) — the one place `approxLat`/`approxLng` are
+ * withheld. For `dto.isLocked && !viewerHasAccess`, the two keys are OMITTED
+ * from the returned object entirely (not set to `undefined`/`null` — genuinely
+ * absent, so a recursive key scan of the serialized JSON finds nothing). Every
+ * other field is untouched. Unlocked courts, and courts the viewer can open,
+ * always keep both keys. `viewerHasAccess` is `canOpenCourt`'s result, already
+ * computed by the caller — this function never re-derives it.
  */
 function redactCourtGeo<T extends { isLocked: boolean; approxLat?: number; approxLng?: number }>(
   dto: T,
-  viewerEntitled: boolean,
+  viewerHasAccess: boolean,
 ): T {
-  if (!dto.isLocked || viewerEntitled) return dto;
+  if (!dto.isLocked || viewerHasAccess) return dto;
   const { approxLat: _approxLat, approxLng: _approxLng, ...rest } = dto;
   return rest as T;
 }
@@ -191,9 +214,13 @@ function toCourtImageDTO(img: {
   };
 }
 
-export function toCourtDTO(row: CourtDetailRow, viewerEntitled: boolean): CourtDTO {
+export function toCourtDTO(row: CourtDetailRow, access: EditionAccess): CourtDTO {
   const images = row.images;
   const hero = images.find((i) => i.isHero);
+  const viewerHasAccess = canOpenCourt(access, {
+    isLocked: row.isLocked,
+    editionId: row.country.editionId,
+  });
   // Typed explicitly for the same tuple-inference reason as toCourtSummaryDTO above.
   const dto: CourtDTO = {
     id: row.id,
@@ -209,6 +236,7 @@ export function toCourtDTO(row: CourtDetailRow, viewerEntitled: boolean): CourtD
     isFeatured: row.isFeatured,
     isLocked: row.isLocked,
     editionSlug: row.country.edition.slug,
+    viewerHasAccess,
     tags: orderCourtTags(row.tags),
     heroImageUrl: hero?.url ?? '',
     mapCoords: [row.mapX, row.mapY],
@@ -220,7 +248,7 @@ export function toCourtDTO(row: CourtDetailRow, viewerEntitled: boolean): CourtD
     // Exact lat/lng are intentionally OMITTED in Phase 2 (no entitlement gating).
     // They are not even selected from the DB, so there is nothing to attach.
   };
-  return redactCourtGeo(dto, viewerEntitled);
+  return redactCourtGeo(dto, viewerHasAccess);
 }
 
 /** locked > featured > open (matches the mock `pinState`). */
@@ -230,6 +258,13 @@ function pinState(row: MapPinRow): MapPinDTO['state'] {
   return 'open';
 }
 
+/**
+ * TASK_86 — `MapPinDTO` deliberately has NO `viewerHasAccess` field. The service
+ * (`CourtsService.getMapPins`) already EXCLUDES a locked court's pin from the
+ * query entirely when the viewer cannot open it — so every pin this mapper ever
+ * sees is one the viewer can already open, and the field would always read
+ * `true`. Adding it would be a dead, always-true key; see the TASK_86 report.
+ */
 export function toMapPinDTO(row: MapPinRow): MapPinDTO {
   return {
     courtId: row.id,

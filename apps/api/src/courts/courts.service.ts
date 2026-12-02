@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CourtDTO, CourtSummaryDTO, MapPinDTO } from '@tennis/contracts';
 import { PrismaService } from '../prisma/prisma.service';
+import type { EditionAccess } from '../entitlements/edition-access';
 import type { CourtListQuery } from './courts.dto';
 import {
   courtDetailSelect,
@@ -27,13 +28,14 @@ import {
 // never select `Court.lat`/`lng` — so exact geo never enters this process for a
 // public read.
 //
-// APPROX-GEO REDACTION (TASK_72): every method here takes `viewerEntitled` and
-// forwards it to the mapper (`toCourtSummaryDTO`/`toCourtDTO`), which withholds
-// `approxLat`/`approxLng` for a locked court when the viewer is not entitled — see
-// courts.mapper.ts's `redactCourtGeo`. `viewerEntitled` is resolved by the
-// controller from the optional-viewer step (CourtsController), never read here.
-// `getMapPins` additionally EXCLUDES locked courts from the result entirely for a
-// non-entitled viewer (a pin with no position has no meaning).
+// APPROX-GEO REDACTION (TASK_72, widened by TASK_86 to per-edition access): every
+// method here takes `access: EditionAccess` and forwards it to the mapper
+// (`toCourtSummaryDTO`/`toCourtDTO`), which withholds `approxLat`/`approxLng` for a
+// locked court the viewer cannot open — see courts.mapper.ts's `redactCourtGeo`.
+// `access` is resolved by the controller from the optional-viewer step
+// (`CourtsController`, via `EntitlementsService.getAccess`), never read here.
+// `getMapPins` additionally EXCLUDES a locked court's pin from the result entirely
+// when the viewer cannot open it (a pin with no position has no meaning).
 // ─────────────────────────────────────────────────────────────────────────────
 
 const PUBLISHED = 'published' as const;
@@ -43,7 +45,7 @@ export class CourtsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** GET /v1/courts — filtered list of published court summaries. */
-  async list(query: CourtListQuery, viewerEntitled: boolean): Promise<CourtSummaryDTO[]> {
+  async list(query: CourtListQuery, access: EditionAccess): Promise<CourtSummaryDTO[]> {
     const where: Prisma.CourtWhereInput = { status: PUBLISHED };
 
     // Denormalized country/region are stored as FK names — filter by the related
@@ -113,11 +115,11 @@ export class CourtsService {
       ...(query.limit !== undefined ? { take: query.limit } : {}),
     });
 
-    return rows.map((row) => toCourtSummaryDTO(row, viewerEntitled));
+    return rows.map((row) => toCourtSummaryDTO(row, access));
   }
 
   /** GET /v1/courts/:slug — full detail, or 404 if no published court matches. */
-  async getBySlug(slug: string, viewerEntitled: boolean): Promise<CourtDTO> {
+  async getBySlug(slug: string, access: EditionAccess): Promise<CourtDTO> {
     const row = await this.prisma.court.findFirst({
       where: { slug, status: PUBLISHED },
       select: courtDetailSelect,
@@ -125,21 +127,30 @@ export class CourtsService {
     if (!row) {
       throw new NotFoundException(`Court "${slug}" not found.`);
     }
-    return toCourtDTO(row, viewerEntitled);
+    return toCourtDTO(row, access);
   }
 
   /**
-   * GET /v1/courts/map — decorative pins for the stylized canvas (no geo). TASK_72:
-   * for a non-entitled viewer, a locked court's pin is excluded from the result
-   * entirely (filtered in the WHERE clause, not just the mapper) — a pin with no
-   * position has no meaning once the viewer can't see that court's geo anywhere
-   * else either. Entitled viewers get every pin, unchanged.
+   * GET /v1/courts/map — decorative pins for the stylized canvas (no geo). TASK_72
+   * (widened by TASK_86): a locked court's pin is excluded from the result entirely
+   * when the viewer cannot open it (filtered in the WHERE clause, not just the
+   * mapper) — a pin with no position has no meaning once the viewer can't see that
+   * court's geo anywhere else either. A viewer with `allEditions` gets every pin,
+   * unchanged; a viewer who owns some editions gets every free pin plus the
+   * premium pins of the editions they own.
    */
-  async getMapPins(viewerEntitled: boolean, editionSlug?: string): Promise<MapPinDTO[]> {
+  async getMapPins(access: EditionAccess, editionSlug?: string): Promise<MapPinDTO[]> {
     const rows = await this.prisma.court.findMany({
       where: {
         status: PUBLISHED,
-        ...(viewerEntitled ? {} : { isLocked: false }),
+        ...(access.allEditions
+          ? {}
+          : {
+              OR: [
+                { isLocked: false },
+                { country: { editionId: { in: [...access.editionIds] } } },
+              ],
+            }),
         // TASK_85 — unknown slug yields an empty list, not an error.
         ...(editionSlug ? { country: { edition: { slug: editionSlug } } } : {}),
       },
@@ -165,7 +176,7 @@ export class CourtsService {
    */
   async getRelated(
     slug: string,
-    viewerEntitled: boolean,
+    access: EditionAccess,
     limit = 4,
   ): Promise<CourtSummaryDTO[]> {
     // Resolve the anchor court (need its country/surface; published only).
@@ -197,6 +208,6 @@ export class CourtsService {
       // score DESC, then seedOrder ASC — equivalent to the mock's stable sort.
       .sort((a, b) => b.score - a.score || a.index - b.index)
       .slice(0, limit)
-      .map((e) => toCourtSummaryDTO(e.row, viewerEntitled));
+      .map((e) => toCourtSummaryDTO(e.row, access));
   }
 }

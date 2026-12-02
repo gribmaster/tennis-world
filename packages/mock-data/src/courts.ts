@@ -30,7 +30,14 @@ import { IMG, U, placeholder } from './images';
 // rather than authored per-court — it is fully derived from `country`, and
 // deriving it here would need `countries.ts`'s `countryMetadata`, which
 // already imports `COURTS` from this file (circular).
-type CourtSeed = Omit<CourtDTO, 'images' | 'heroImageUrl' | 'editionSlug'> & {
+//
+// `viewerHasAccess` (TASK_86) is EXCLUDED for the same reason, one level
+// further: it is not even a per-court fact — it is PER-VIEWER (`!isLocked` for
+// a free court; "does this viewer own this court's edition" for a locked one).
+// There is no viewer here, only authored seed data, so it is computed
+// downstream by each mock repository's own `toSummary` (mock-court.repository.ts,
+// mock-saved.repository.ts), never authored per-court.
+type CourtSeed = Omit<CourtDTO, 'images' | 'heroImageUrl' | 'editionSlug' | 'viewerHasAccess'> & {
   heroImageUrl: string;
   images: CourtDTO['images'];
 };

@@ -10,6 +10,7 @@ import {
   DEV_MEMBERSHIP_OVERRIDE,
   type DevMembershipOverride,
 } from './dev-membership-override';
+import { ALL_ACCESS, NO_ACCESS, type EditionAccess } from './edition-access';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // EntitlementsService — the ONE place "is this user currently premium?" is decided
@@ -27,6 +28,19 @@ import {
 // only the derived membership/boolean + coarse enum labels (intake §6). Provider
 // columns (`providerCustomerId`/…) are never selected here.
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** The shared select behind both `getEffectiveEntitlement` and `getAccess`. */
+const activeRowSelect = {
+  id: true,
+  kind: true,
+  source: true,
+  startsAt: true,
+  expiresAt: true,
+  metadata: true,
+  editionId: true,
+} satisfies Prisma.EntitlementSelect;
+
+type ActiveRow = Prisma.EntitlementGetPayload<{ select: typeof activeRowSelect }>;
 
 @Injectable()
 export class EntitlementsService {
@@ -67,37 +81,16 @@ export class EntitlementsService {
    *
    * DEV OVERRIDE (Task 65): when `DEV_FORCE_MEMBERSHIP` is set, this short-circuits
    * BEFORE the Prisma query — no DB read at all, and no real entitlement row (even an
-   * active one) can change the answer. This is the ONLY place the override is applied;
-   * every caller (`isEntitled`, `auth.service.ts`, `me.service.ts`,
-   * `exact-location.service.ts`) already goes through this method or `isEntitled`.
+   * active one) can change the answer. This is the ONLY place the override is applied
+   * for the display-oriented "is this user premium?" answer; `getAccess` (TASK_86)
+   * applies the SAME override independently for the edition-access answer.
    */
   async getEffectiveEntitlement(userId: string): Promise<EffectiveEntitlement> {
     if (this.devMembershipOverride !== null) {
       return buildOverrideEntitlement(this.devMembershipOverride);
     }
 
-    const now = new Date();
-
-    // One indexed read (covered by @@index([userId, status])). We deliberately filter
-    // the time window in code (not SQL) so the rule lives in ONE readable place and so
-    // `now` is a single consistent instant across all rows. Provider/audit columns are
-    // NOT selected — this result never carries them (privacy, intake §6).
-    const rows = await this.prisma.entitlement.findMany({
-      where: { userId, status: 'active' },
-      select: {
-        id: true,
-        kind: true,
-        source: true,
-        startsAt: true,
-        expiresAt: true,
-        metadata: true,
-      },
-    });
-
-    // Apply the effective-window filter (startsAt has reached `now`; not yet expired).
-    const effective = rows.filter(
-      (r) => r.startsAt <= now && (r.expiresAt === null || r.expiresAt > now),
-    );
+    const effective = await this.queryActiveRows(userId);
     if (effective.length === 0) {
       return NOT_ENTITLED;
     }
@@ -121,12 +114,89 @@ export class EntitlementsService {
   }
 
   /**
-   * Convenience boolean — the one gate the future exact-location endpoint reads. Thin
-   * wrapper over `getEffectiveEntitlement` so callers that only need yes/no don't
-   * re-derive the rule (intake §3.1).
+   * TASK_86 — the ONE place "which editions can this viewer open?" is decided.
+   * Replaces the old binary `isEntitled` (removed): every court-access gate in
+   * this codebase now calls this, then `canOpenCourt`/`ownsEdition`
+   * (edition-access.ts) — never a re-implemented check.
+   *
+   * `userId === null` (anonymous viewer) short-circuits to `NO_ACCESS` with no DB
+   * read. Otherwise shares the EXACT same "active row" query + time-window filter
+   * as `getEffectiveEntitlement` (`queryActiveRows`) — not a re-implementation —
+   * and the SAME `DEV_FORCE_MEMBERSHIP` short-circuit (`subscribed` → every
+   * edition, `free` → none), checked BEFORE the DB read, same as above.
+   *
+   * Rule (decision 1/2, docs/TASK_86_EDITION_ACCESS.md): `allEditions` is true iff
+   * any active row has `editionId === null` (every kind other than
+   * `edition_unlock` — lifetime/promo/manual/subscription — grants every edition,
+   * including ones created later). `editionIds` collects the `editionId` of every
+   * active `edition_unlock` row (the only kind the DB CHECK constraint allows to
+   * carry a non-null `editionId`).
    */
-  async isEntitled(userId: string): Promise<boolean> {
-    return (await this.getEffectiveEntitlement(userId)).isEntitled;
+  async getAccess(userId: string | null): Promise<EditionAccess> {
+    if (userId === null) {
+      return NO_ACCESS;
+    }
+    if (this.devMembershipOverride !== null) {
+      return this.devMembershipOverride === 'subscribed' ? ALL_ACCESS : NO_ACCESS;
+    }
+
+    const effective = await this.queryActiveRows(userId);
+    if (effective.length === 0) {
+      return NO_ACCESS;
+    }
+
+    const allEditions = effective.some((r) => r.editionId === null);
+    const editionIds = new Set(
+      effective
+        .map((r) => r.editionId)
+        .filter((id): id is string => id !== null),
+    );
+    return { allEditions, editionIds };
+  }
+
+  /**
+   * The shape `UserProfileDTO.ownedEditionSlugs`/`ownsAllEditions` need, resolved
+   * from an already-computed `EditionAccess`. Shared by `auth.service.ts`
+   * (verify/Google callback) and `me.service.ts` (GET/PATCH /v1/me) so neither
+   * re-derives "which editions does this access cover". Lives here (rather than
+   * on `EditionsService`) so those two modules need only their EXISTING
+   * `EntitlementsModule` import — no new edge to `EditionsModule`.
+   */
+  async resolveOwnedEditionSlugs(
+    access: EditionAccess,
+  ): Promise<{ ownedEditionSlugs: string[]; ownsAllEditions: boolean }> {
+    if (access.allEditions) {
+      const all = await this.prisma.edition.findMany({ select: { slug: true } });
+      return { ownedEditionSlugs: all.map((e) => e.slug), ownsAllEditions: true };
+    }
+    if (access.editionIds.size === 0) {
+      return { ownedEditionSlugs: [], ownsAllEditions: false };
+    }
+    const owned = await this.prisma.edition.findMany({
+      where: { id: { in: [...access.editionIds] } },
+      select: { slug: true },
+    });
+    return { ownedEditionSlugs: owned.map((e) => e.slug), ownsAllEditions: false };
+  }
+
+  /**
+   * The SHARED "active row" query + effective-window filter behind both
+   * `getEffectiveEntitlement` and `getAccess` (decision 2 — must not be
+   * re-implemented). One indexed read (covered by `@@index([userId, status])`);
+   * the time window (`startsAt <= now`, not yet `expiresAt`) is filtered in code,
+   * not SQL, so the rule lives in ONE readable place and `now` is a single
+   * consistent instant across all rows. Provider/audit columns are NOT selected —
+   * callers of this result never carry them (privacy, intake §6).
+   */
+  private async queryActiveRows(userId: string): Promise<ActiveRow[]> {
+    const now = new Date();
+    const rows = await this.prisma.entitlement.findMany({
+      where: { userId, status: 'active' },
+      select: activeRowSelect,
+    });
+    return rows.filter(
+      (r) => r.startsAt <= now && (r.expiresAt === null || r.expiresAt > now),
+    );
   }
 
   /**

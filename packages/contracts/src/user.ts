@@ -57,6 +57,15 @@ export const UserProfileSchema = z.object({
    * exists. OPTIONAL so existing callers that don't select it keep compiling.
    */
   email: z.string().optional(),
+  /**
+   * TASK_86 — slugs of every edition the user owns (directly, or via
+   * `ownsAllEditions`). OPTIONAL so existing callers (mock data, older cached
+   * responses) stay valid without it; the live `/v1/auth/verify` and
+   * GET/PATCH `/v1/me` paths always set it.
+   */
+  ownedEditionSlugs: z.array(z.string()).optional(),
+  /** TASK_86 — true when the user's access covers every edition (current + future). */
+  ownsAllEditions: z.boolean().optional(),
 });
 export type UserProfileDTO = z.infer<typeof UserProfileSchema>;
 

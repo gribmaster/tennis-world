@@ -13,6 +13,7 @@
 import type {
   CourtDTO,
   CourtSummaryDTO,
+  EditionsResponseDTO,
   ExactLocationDTO,
   MapPinDTO,
 } from '@tennis/contracts';
@@ -52,4 +53,11 @@ export interface CourtRepository {
    * for you", never the page's not-found signal. Any OTHER failure propagates.
    */
   getExactLocation(slug: string): Promise<ExactLocationDTO | null>;
+
+  /**
+   * TASK_86 — the viewer-aware editions listing (`GET /v1/editions`): every
+   * edition (owned/purchasable/price/counts/preview) plus the optional
+   * all-editions bundle. No UI reads this yet (TASK_88-90) — data-layer only.
+   */
+  listEditions(): Promise<EditionsResponseDTO>;
 }

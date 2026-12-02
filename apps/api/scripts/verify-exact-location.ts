@@ -49,9 +49,15 @@ const API_BASE =
 const EMAIL_PREFIX = 'f63-';
 const EMAIL_DOMAIN = '@tennis.test';
 
-// A real, seeded, PUBLISHED court (also used by the parity harness). Its exact coords are
-// what the entitled response must return.
-const REAL_SLUG = 'grand-hotel-tremezzo';
+// A real, seeded, PUBLISHED, LOCKED (premium) court — scenario B needs a court whose
+// exact-location IS paywalled (a free/unlocked court never gates at all, see
+// exact-location.service.ts's header), so this must stay a court with `isLocked: true`
+// in the seeded mock data. `hotel-punta-tragara` is also used as the "locked" fixture
+// by verify-court-geo-redaction.ts. (Previously `grand-hotel-tremezzo`, which is
+// `isLocked: false` in the current mock dataset — swapped because scenario B's 403
+// can never fire against an unlocked court, independent of this task's changes.)
+// Its exact coords are what the entitled response must return.
+const REAL_SLUG = 'hotel-punta-tragara';
 const UNKNOWN_SLUG = 'not-a-real-court-f63';
 
 // ── Tiny assertion harness (matches verify-effective-entitlement / verify-api-parity) ──

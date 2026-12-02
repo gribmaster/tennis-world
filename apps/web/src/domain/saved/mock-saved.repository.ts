@@ -31,6 +31,7 @@
 import {
   COLLECTIONS,
   COURTS,
+  DEFAULT_MOCK_USER,
   DEFAULT_SAVED_COLLECTION_SLUGS,
   DEFAULT_SAVED_COURT_SLUGS,
   DEFAULT_USER_COLLECTIONS,
@@ -65,6 +66,8 @@ function toSummary(court: MockCourt): CourtSummaryDTO {
     isLocked: court.isLocked,
     // TASK_85 — same derivation as the court repository's toSummary.
     editionSlug: editionSlugForCountry(court.country),
+    // TASK_86 — same derivation as the court repository's toSummary.
+    viewerHasAccess: DEFAULT_MOCK_USER.membership !== 'free' || !court.isLocked,
     // Canonical order is already applied by the `COURTS` export (mock-data).
     tags: court.tags,
     heroImageUrl: court.heroImageUrl,

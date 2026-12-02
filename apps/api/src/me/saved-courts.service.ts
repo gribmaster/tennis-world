@@ -54,20 +54,21 @@ export class SavedCourtsService {
    * `getSavedCourts` likewise filters to `status === 'published'`).
    *
    * The `court` join uses the PUBLIC summary select — no lat/lng can leak.
-   * APPROX-GEO REDACTION (TASK_72): `viewerEntitled` is this user's REAL entitlement
-   * (always available here — the route is already authenticated), so a locked
-   * saved court's `approxLat`/`approxLng` are withheld for a free user.
+   * APPROX-GEO REDACTION (TASK_72, widened by TASK_86): `access` is this user's REAL
+   * edition access (always available here — the route is already authenticated),
+   * so a locked saved court the user cannot open has `approxLat`/`approxLng`
+   * withheld.
    */
   async listSavedCourts(userId: string): Promise<CourtSummaryDTO[]> {
-    const [rows, viewerEntitled] = await Promise.all([
+    const [rows, access] = await Promise.all([
       this.prisma.savedCourt.findMany({
         where: { userId, court: { status: PUBLISHED } },
         orderBy: { savedAt: 'desc' },
         select: { court: { select: courtSummarySelect } },
       }),
-      this.entitlements.isEntitled(userId),
+      this.entitlements.getAccess(userId),
     ]);
-    return rows.map((row) => toCourtSummaryDTO(row.court, viewerEntitled));
+    return rows.map((row) => toCourtSummaryDTO(row.court, access));
   }
 
   /**
@@ -85,12 +86,12 @@ export class SavedCourtsService {
     // would also reject an unknown id, but we want a clean 404, not a 500, and we
     // must forbid saving an unpublished court — the public product never surfaces
     // one.) Fetch the public summary in the same read so we can return it.
-    const [court, viewerEntitled] = await Promise.all([
+    const [court, access] = await Promise.all([
       this.prisma.court.findFirst({
         where: { id: courtId, status: PUBLISHED },
         select: courtSummarySelect,
       }),
-      this.entitlements.isEntitled(userId),
+      this.entitlements.getAccess(userId),
     ]);
     if (!court) {
       throw new NotFoundException(`Court "${courtId}" not found.`);
@@ -118,7 +119,7 @@ export class SavedCourtsService {
       throw err;
     }
 
-    return toCourtSummaryDTO(court, viewerEntitled);
+    return toCourtSummaryDTO(court, access);
   }
 
   /**

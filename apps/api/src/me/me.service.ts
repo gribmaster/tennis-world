@@ -30,6 +30,11 @@ import type { UpdateProfileRequestDTO } from './me.dto';
 // EntitlementsService (the one place the effective rule lives) and pass it to the mapper.
 // A user with no entitlement rows (everyone today) resolves to 'free'; an entitled user
 // gets 'subscription' or 'lifetime' depending on the winning entitlement's kind. No DB write on GET.
+//
+// OWNED EDITIONS (TASK_86): both GET and PATCH also resolve `getAccess` +
+// `resolveOwnedEditionSlugs` and pass the result to the mapper, so
+// `ownedEditionSlugs`/`ownsAllEditions` are always real and always agree with
+// `membership`'s own derivation (same EntitlementsService, same read).
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Injectable()
@@ -49,8 +54,12 @@ export class MeService {
       // Valid token, but the identity it names is gone → the auth context is stale.
       throw new UnauthorizedException('Session is no longer valid.');
     }
-    const entitlement = await this.entitlements.getEffectiveEntitlement(userId);
-    return toUserProfileDTO(user, entitlement.membership, entitlement);
+    const [entitlement, access] = await Promise.all([
+      this.entitlements.getEffectiveEntitlement(userId),
+      this.entitlements.getAccess(userId),
+    ]);
+    const editionOwnership = await this.entitlements.resolveOwnedEditionSlugs(access);
+    return toUserProfileDTO(user, entitlement.membership, entitlement, editionOwnership);
   }
 
   /**
@@ -81,8 +90,12 @@ export class MeService {
       });
       // Membership is entitlement-derived, not affected by a name edit — but we still
       // resolve and return the REAL value so PATCH and GET agree (Feature 62).
-      const entitlement = await this.entitlements.getEffectiveEntitlement(userId);
-      return toUserProfileDTO(user, entitlement.membership, entitlement);
+      const [entitlement, access] = await Promise.all([
+        this.entitlements.getEffectiveEntitlement(userId),
+        this.entitlements.getAccess(userId),
+      ]);
+      const editionOwnership = await this.entitlements.resolveOwnedEditionSlugs(access);
+      return toUserProfileDTO(user, entitlement.membership, entitlement, editionOwnership);
     } catch (err) {
       // P2025 = "record to update not found": the authed user row was deleted since
       // the token was minted → stale auth context, same 401 rule as GET (not a 500).

@@ -117,6 +117,10 @@ const OPTIONAL_PROFILE_KEYS = [
   'activeUntil',
   'avatarUrl',
   'email',
+  // TASK_86 — always populated by the live GET/PATCH /v1/me path (me.service.ts),
+  // but optional on the contract so other callers (mock data) stay valid without them.
+  'ownedEditionSlugs',
+  'ownsAllEditions',
 ] as const;
 const ALLOWED_PROFILE_KEYS = new Set<string>([
   ...REQUIRED_PROFILE_KEYS,

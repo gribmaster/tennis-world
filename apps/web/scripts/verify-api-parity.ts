@@ -389,9 +389,10 @@ async function compareCourts(): Promise<void> {
     const expectedDetailKeys = [
       'access', 'approxLat', 'approxLng', 'blurb', 'country', 'editionSlug', 'heroImageUrl', 'id',
       'images', 'indoorOutdoor', 'isFeatured', 'isLocked', 'isScenic', 'mapCoords',
-      'name', 'region', 'setting', 'slug', 'status', 'surface', 'tags',
+      'name', 'region', 'setting', 'slug', 'status', 'surface', 'tags', 'viewerHasAccess',
     ].sort();
     expectTrue(
+      // TASK_86 — `viewerHasAccess` is now part of CourtDTO/CourtSummaryDTO (always present).
       'courts.getBySlug: detail has exactly the CourtDTO keys (no Prisma internals, no lat/lng)',
       JSON.stringify(detailKeys) === JSON.stringify(expectedDetailKeys),
       `got: ${detailKeys.join(', ')}`,
@@ -625,6 +626,68 @@ async function compareArticles(): Promise<void> {
   );
 }
 
+async function compareEditions(): Promise<void> {
+  console.log('\nEditions — MockCourtRepository.listEditions() vs HTTP GET /v1/editions');
+
+  const mockResult = await mockCourts.listEditions();
+  const apiResult = await httpCourts.listEditions();
+
+  // ── Shape + ordering (TASK_86) ────────────────────────────────────────────────
+  const mockSlugs = mockResult.editions.map((e) => e.slug);
+  const apiSlugs = apiResult.editions.map((e) => e.slug);
+  expectTrue(
+    'editions.list: same slugs, same order',
+    mockSlugs.length > 0 && JSON.stringify(mockSlugs) === JSON.stringify(apiSlugs),
+    `mock: ${mockSlugs.join(', ')}\napi:  ${apiSlugs.join(', ')}`,
+  );
+
+  const expectedEditionKeys = [
+    'id', 'slug', 'name', 'status', 'sortOrder', 'owned', 'purchasable',
+    'price', 'courts', 'previewImageUrl',
+  ].sort();
+  const badShape = apiResult.editions.filter(
+    (e) => JSON.stringify(Object.keys(e).sort()) !== JSON.stringify(expectedEditionKeys),
+  );
+  expectTrue(
+    'editions.list: every item has exactly the EditionDTO keys (no stripePriceId)',
+    apiResult.editions.length > 0 && badShape.length === 0,
+    badShape.length ? `first offender: ${Object.keys(badShape[0]!).sort().join(', ')}` : 'empty set',
+  );
+  assertNoExactCoords('editions.list', apiResult.editions);
+  expectTrue(
+    'editions.list: response JSON never contains "stripePriceId"',
+    !JSON.stringify(apiResult).includes('stripePriceId'),
+  );
+
+  // ── Values, EXCLUDING price/purchasable (TASK_86, documented divergence) ─────
+  // The mock fixture deliberately gives `europe` a price (MOCK_EDITIONS in
+  // mock-court.repository.ts) so a reader of this harness can see `purchasable`
+  // demonstrated; a freshly seeded dev DB leaves `europe` price-less by design
+  // (CLAUDE.md §13 — "live but not purchasable" until an admin sets one). Diffing
+  // that value would assert a coincidence of fixture data, not a contract — so it
+  // (and the `purchasable` it drives) is excluded here, same convention as
+  // `stripExactCoords`/`redactApproxForAnonymous` above. Every other field
+  // (id/slug/name/status/sortOrder/owned/courts/previewImageUrl) is real parity:
+  // both sides derive it from the SAME underlying court data.
+  function stripPriceFields(e: Record<string, unknown>): Record<string, unknown> {
+    const { price: _price, purchasable: _purchasable, ...rest } = e;
+    return rest;
+  }
+  expectEqual(
+    'editions.list (excluding price/purchasable — see header comment)',
+    mockResult.editions.map((e) => stripPriceFields(e)),
+    apiResult.editions.map((e) => stripPriceFields(e)),
+  );
+
+  // Both sides have fewer than 2 `live` editions today (mock fixture: only
+  // `europe`; a fresh seed: only `europe`), so the bundle must be absent on both.
+  expectTrue(
+    'editions.list: bundle is null on both sides (fewer than 2 live editions)',
+    mockResult.bundle === null && apiResult.bundle === null,
+    `mock bundle=${JSON.stringify(mockResult.bundle)} api bundle=${JSON.stringify(apiResult.bundle)}`,
+  );
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Main.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -639,6 +702,7 @@ async function main(): Promise<void> {
   await compareCollections();
   await compareCountries();
   await compareArticles();
+  await compareEditions();
 
   const failed = results.filter((r) => !r.ok);
   console.log('\n──────────────────────────────────────────────');

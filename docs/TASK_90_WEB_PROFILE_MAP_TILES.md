@@ -1,0 +1,32 @@
+# TASK 90 — Web: Profile tiles (MAPS · SAVED · COLLECTIONS) and the "My maps" modal
+
+**Model: Sonnet 5, reasoning effort: high.** Depends on **TASK_88** (viewer state, `listEditions()`, `PaywallTrigger highlightSlug`, `EditionPurchaseList`) and **TASK_89** (`/courts`, `/map`, `/membership`, nav). Pure web task.
+
+Read first: `CLAUDE.md` (§4, §7), `apps/web/src/app/profile/page.tsx`, `features/profile/*` (esp. `ProfileStats`, `ProfileStatLink`, `ProfileCollectionsStrip`, `ProfileMembershipCard`, `ProfileHeader`, `EditProfileModal`), `features/paywall/PaywallModal.tsx` (the dialog/portal/focus pattern to reuse), `features/saved/saved-glyphs`, `apps/web/scripts/verify-web-profile.ts`.
+
+## What the client asked for
+
+Profile: **MAPS (count) · SAVED (count) · COLLECTIONS (count)**. MAPS is the large first tile with a preview image; SAVED and COLLECTIONS are small tiles below it, left and right. The profile's maps modal shows **only the maps the user has bought**. (The Map page showing bought + locked maps is TASK_89.)
+
+## Decisions already made (do not re-litigate)
+
+1. **Layout.** The profile body becomes one tile grid inside the existing two-column desktop/one-column mobile shell: `ProfileHeader` (unchanged except it no longer needs the stats strip) and below/next to it a **`ProfileTiles`** block: a 2-column grid where **MAPS spans both columns** (tall: 16:9 on mobile, ~200px on desktop) and **SAVED** (left) and **COLLECTIONS** (right) are one column each, shorter. Reuse the existing card tokens/radii (`bg-paper`, `rounded-lg md:rounded-[14px]`, hairlines) and glyphs from `@/features/saved` (`CourtGlyph` for Saved, `CollectGlyph` for Collections, `MapGlyph` for Maps). Each small tile: icon, big number, label ("Saved", "Collections"), whole tile a `PendingCardLink` to `/saved` and `/saved?tab=collections` (same destinations as today's stat cells).
+2. **MAPS tile.** Count = number of editions in `listEditions()` with `owned && status === 'live'` (so an all-access user sees the live maps, never "6"). Content: the preview image of the **first owned live edition** (`previewImageUrl`; neutral gradient when null) as the full-bleed background with a bottom scrim, label "Maps", the count, and the first owned name under it ("Europe Map", or "Europe Map +1" when more). **Owner (count ≥ 1)** → the tile is a button that opens the **My maps modal**. **Non-owner (count = 0)** → the tile shows count `0`, a locked look (no image; ink background like the old membership card), the text "Unlock the map." and "One-time payment. No subscription.", and is a `PendingCardLink` to `/membership` — **it never opens the modal**.
+3. **My maps modal** (`features/profile/ProfileMapsModal.tsx`, client): same dialog mechanics as `PaywallModal` (portal, `role="dialog"`, `aria-modal`, labelled heading, focus trap/restore, Esc and backdrop close, body-scroll lock — copy the pattern, do not re-invent; extract a tiny shared hook only if the duplication is large and it keeps `PaywallModal` behaviour byte-identical). Content: heading "My maps"; a list of **owned live editions only** — each row a `PendingLink` to `/courts?edition=<slug>` with preview thumb, "<name> Map", and "<total> courts" (the owner has them all open). **Locked/coming-soon maps are not listed** (client requirement). Footer link "See all maps" → `/map`. Empty state cannot occur (the tile does not open at 0); still render a safe "No maps yet" + link to `/membership`.
+4. **Removed from Profile:** the 3-cell `ProfileStats` (Saved Courts / Collections / **Countries** — the Countries stat is dropped), `ProfileCollectionsStrip` ("My collections"), and `ProfileMembershipCard`. Delete the components and their exports **only if nothing else uses them** (grep; `SavedCollectionRow` etc. stay — they belong to `/saved`). `ProfileStatLink` is reused for the small tiles if it fits, otherwise delete it. The Checkout status banner, gear/settings button, header, edit-profile modal stay. The page's server reads: `user`, `savedCourts`, `savedCollections`, `listEditions()` — in one `Promise.all` through the existing `loadOrSignIn`. If `listEditions()` fails, MAPS falls back to a count derived from `user.ownedEditionSlugs` with no image (never crash the profile).
+5. **Copy:** only the strings above; no "membership", "subscription" or price text on this screen. Numbers are real derived values, never hard-coded. Mobile first: tiles must not overflow at 360px.
+6. **Docs:** CLAUDE.md — one sentence in the Profile description (if §-text mentions the stats strip/membership card) updated in place; nothing renumbered.
+
+## Testing
+
+Update `verify-web-profile.ts` (31 checks): keep coverage equivalent for everything that still exists (header, edit modal wiring, checkout banner, settings link, saved/collections counts and links), replace the stat-strip / membership-card / collections-strip checks with the new tile checks, and say in the report which old checks were replaced and why. New checks (in the same script or a new `verify-web-profile-tiles.ts` + script): tile order and spans (MAPS first, full width; SAVED left; COLLECTIONS right) by static render; MAPS count for: no edition, one edition, all-access (live editions only), editions list failing (fallback); owner tile opens the modal and links inside it go to `/courts?edition=<slug>`; non-owner tile is a link to `/membership` and renders no modal markup; modal lists **only owned live** editions (feed it a mixed list: owned live, locked live, coming soon, owned-but-coming-soon via all-access → only the first appears); saved/collections hrefs; dialog accessibility attributes; static scan that `Countries`, `My collections`, `Choose your membership`, `Manage` are absent from `features/profile`. Prove two checks can fail and restore.
+
+Regression with `Skipped: 0`: all web scripts, `verify:web-editions`, `verify:web-nav-courts-map`, `verify:api-parity`, root `pnpm typecheck`, `pnpm lint`, `pnpm build`.
+
+## Do not touch
+
+API, contracts, admin app, nav, Home, `/map`, `/courts`, `/membership`, billing code, legal text, `/saved` screens, mock-data. No new dependency. No git commit or push.
+
+## Report
+
+1. Files changed/added/deleted (and proof that deleted components have no remaining importers — grep output). 2. Which `verify-web-profile` checks were replaced, with the new equivalents. 3. Check totals; failing-then-passing proofs. 4. 360px layout notes. 5. Anything else noticed (report only). 6. Exact commands run.

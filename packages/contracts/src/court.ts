@@ -45,6 +45,13 @@ export const CourtSummarySchema = z.object({
   /** The regional map ("edition") this court's country belongs to (TASK_85),
    *  e.g. `'europe'`. Always present — every Country has exactly one Edition. */
   editionSlug: z.string(),
+  /**
+   * TASK_86 — whether THIS VIEWER can open THIS court (`canOpenCourt`):
+   * `!isLocked || <viewer owns this court's edition>`. `isLocked` keeps meaning
+   * "premium court" (a static, viewer-independent fact); this is the per-viewer
+   * answer layered on top of it. Always present.
+   */
+  viewerHasAccess: z.boolean(),
   // Closed "Experience" vocabulary (see `CourtTag` in enums.ts). Lives on the
   // SUMMARY because cards and filter chips need it, not only the detail page;
   // `CourtSchema` inherits it. Always public, always present (possibly empty) —
@@ -73,7 +80,12 @@ export const CourtSchema = CourtSummarySchema.extend({
 });
 export type CourtDTO = z.infer<typeof CourtSchema>;
 
-/** Map pin payload — country/region-grouped, no PostGIS (Risk #1). */
+/**
+ * Map pin payload — country/region-grouped, no PostGIS (Risk #1). Deliberately
+ * has NO `viewerHasAccess` (TASK_86): the API already excludes a locked court's
+ * pin from the response entirely when the viewer can't open it, so every pin
+ * here is one the viewer can already open — the field would always read `true`.
+ */
 export const MapPinSchema = z.object({
   courtId: z.string(),
   slug: z.string(),

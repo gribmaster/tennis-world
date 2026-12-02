@@ -430,14 +430,18 @@ async function main(): Promise<void> {
   // /v1/me only surfaces `membership` (UserProfileDTO has no activeUntil/reason) — the
   // tie-break's activeUntil/reason are internal. We assert what's observable: membership
   // is 'lifetime' and the body shape is exactly the UserProfileDTO keys — the full set
-  // the mapper always populates (`id/name/initials/membership/avatarUrl/email`), not
-  // just the four this scenario originally listed (that omitted `avatarUrl`, which the
-  // mapper has always set unconditionally to a value or `null` — Feature 81/82 added
-  // `email` the same way).
+  // the mapper always populates (`id/name/initials/membership/avatarUrl/email`), plus
+  // TASK_86's `ownedEditionSlugs`/`ownsAllEditions` (also always populated by the live
+  // GET /v1/me path, unconditionally — see `me.service.ts`).
   expectTrue(
-    '9 non-expiring-wins: /v1/me body is exactly {id,name,initials,membership,avatarUrl,email}',
+    '9 non-expiring-wins: /v1/me body is exactly {id,name,initials,membership,avatarUrl,email,ownedEditionSlugs,ownsAllEditions}',
     JSON.stringify(Object.keys(body9 as object).sort()) ===
-      JSON.stringify(['avatarUrl', 'email', 'id', 'initials', 'membership', 'name']),
+      JSON.stringify(
+        [
+          'avatarUrl', 'email', 'id', 'initials', 'membership', 'name',
+          'ownedEditionSlugs', 'ownsAllEditions',
+        ].sort(),
+      ),
     `keys: ${Object.keys(body9 as object).join(', ')}`,
   );
 

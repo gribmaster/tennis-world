@@ -94,6 +94,18 @@ export interface EntitlementDisplayInfo {
 }
 
 /**
+ * TASK_86 — the shape `EntitlementsService.resolveOwnedEditionSlugs` returns,
+ * threaded through to `UserProfileDTO.ownedEditionSlugs`/`ownsAllEditions`.
+ * Optional on the mapper call (see below) so a hypothetical future caller with
+ * no edition-access context stays compiling — but every LIVE call site
+ * (auth verify, GET/PATCH /v1/me) always supplies it.
+ */
+export interface EditionOwnershipInfo {
+  ownedEditionSlugs: string[];
+  ownsAllEditions: boolean;
+}
+
+/**
  * Map a User row to the public `UserProfileDTO`. `membership` is supplied by
  * the caller (entitlement-derived — Feature 62); it defaults to 'free' for callers with
  * no entitlement context. `entitlement` (optional, scheduled-cancellation follow-up)
@@ -105,11 +117,17 @@ export interface EntitlementDisplayInfo {
  *     lifetime member — never a misleading date — and nothing to report for a free user).
  * Omitting `entitlement` (e.g. the no-entitlement-context default) leaves both fields
  * unset, matching the pre-existing DTO shape exactly.
+ *
+ * `editionOwnership` (TASK_86, optional for the same reason as `entitlement`) sets
+ * `ownedEditionSlugs`/`ownsAllEditions` verbatim when supplied; omitted entirely
+ * (not `[]`/`false`) when not, so a caller with no edition-access context doesn't
+ * assert a false "owns nothing".
  */
 export function toUserProfileDTO(
   user: UserProfileSource,
   membership: MembershipStatus = 'free',
   entitlement?: EntitlementDisplayInfo,
+  editionOwnership?: EditionOwnershipInfo,
 ): UserProfileDTO {
   const name = resolveDisplayName(user.name, user.email);
   const dto: UserProfileDTO = {
@@ -123,6 +141,10 @@ export function toUserProfileDTO(
   if (membership === 'subscription' && entitlement) {
     dto.activeUntil = entitlement.activeUntil;
     dto.cancelAtPeriodEnd = entitlement.cancelAtPeriodEnd;
+  }
+  if (editionOwnership) {
+    dto.ownedEditionSlugs = editionOwnership.ownedEditionSlugs;
+    dto.ownsAllEditions = editionOwnership.ownsAllEditions;
   }
   return dto;
 }
