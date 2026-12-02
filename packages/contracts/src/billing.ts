@@ -18,13 +18,14 @@ import { MembershipStatus } from './user';
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * The billable plan key the CLIENT sends. The server maps it to a Stripe price id
- * (server-only env) — the client NEVER sees or sends a price id (intake §5.1), so it
- * can't pick an arbitrary price. All three are recurring subscription plans that differ
- * only in billing cadence (and Stripe price); they grant the same premium entitlement.
- * Kept as a shared enum so the request/plan DTOs don't redeclare the literal union.
+ * @deprecated TASK_87 — subscriptions are removed (one-time per-edition/bundle
+ * purchases replace them; there were no paying users yet). Kept exported ONLY so
+ * `BillingPlanSchema`/`CheckoutRequestSchema` below (also deprecated) — and the web
+ * code that still imports them — keep compiling until TASK_88 migrates the web to
+ * `EditionCheckoutRequestSchema`. The API no longer reads or produces this type.
  */
 export const BillingPlanKey = z.enum(['monthly', 'quarterly', 'yearly']);
+/** @deprecated see {@link BillingPlanKey}. */
 export type BillingPlanKey = z.infer<typeof BillingPlanKey>;
 
 /**
@@ -45,25 +46,40 @@ export const EntitlementStatusSchema = z.object({
 export type EntitlementStatusDTO = z.infer<typeof EntitlementStatusSchema>;
 
 /**
- * A purchasable plan as the paywall renders it. `priceLabel` is a display string
- * (e.g. "$29 one-time") — NOT a Stripe price id (that is server-only, intake §5.1).
- * `kind` ties the plan to the `EntitlementKind` it grants.
+ * @deprecated TASK_87 — no plan is purchasable any more (see {@link BillingPlanKey}).
+ * Unused by the API; kept so nothing that still imports it fails to compile.
  */
 export const BillingPlanSchema = z.object({
   plan: BillingPlanKey,
   priceLabel: z.string(),
   kind: EntitlementKind,
 });
+/** @deprecated see {@link BillingPlanSchema}. */
 export type BillingPlanDTO = z.infer<typeof BillingPlanSchema>;
 
 /**
- * Body for `POST /v1/billing/checkout` — the client sends only the plan KEY; the
- * server resolves the Stripe price id and creates the Checkout Session (intake §5.2).
+ * @deprecated TASK_87 — the old plan-based checkout body. The API now accepts
+ * {@link EditionCheckoutRequestSchema} (`{ edition }`) instead. Kept exported,
+ * UNCHANGED shape, only because the web app still constructs a `{ plan }` body
+ * against this exact type until TASK_88 migrates it — do not repurpose this name.
  */
 export const CheckoutRequestSchema = z.object({
   plan: BillingPlanKey,
 });
+/** @deprecated see {@link CheckoutRequestSchema}. */
 export type CheckoutRequestDTO = z.infer<typeof CheckoutRequestSchema>;
+
+/**
+ * Body for `POST /v1/billing/checkout` (TASK_87 — one-time purchase model). `edition`
+ * is either an Edition **slug**, or the literal `'all'` for the "every edition" bundle.
+ * The client never sends a price id or amount — the server resolves the Stripe Price id
+ * from the DB (per-edition `Edition.stripePriceId`) or from server-only env (the bundle's
+ * `STRIPE_PRICE_ALL_EDITIONS`) and creates a one-time (`mode: 'payment'`) Checkout Session.
+ */
+export const EditionCheckoutRequestSchema = z.object({
+  edition: z.string().min(1),
+});
+export type EditionCheckoutRequestDTO = z.infer<typeof EditionCheckoutRequestSchema>;
 
 /**
  * Response of `POST /v1/billing/checkout` — the hosted Checkout redirect URL only.
@@ -75,12 +91,14 @@ export const CheckoutSessionSchema = z.object({
 export type CheckoutSessionDTO = z.infer<typeof CheckoutSessionSchema>;
 
 /**
- * Response of `POST /v1/billing/portal` — the hosted Customer Portal redirect URL.
- * Identity comes from the session, so the request needs no body (no
- * `CustomerPortalRequestDTO`); the customer is resolved server-side from the authed
- * user's `stripeCustomerId`, never from a client-supplied id (intake §10 scoping).
+ * @deprecated TASK_87B — `POST /v1/billing/portal` was removed (nothing to manage in
+ * the one-time-purchase model; no cancel-subscription endpoint ever existed either).
+ * Kept exported, UNCHANGED shape, only because the web app still imports this type
+ * until TASK_88 removes `ManageBillingButton`/`createPortalSession` from the web. The
+ * API no longer has a route that produces this shape.
  */
 export const CustomerPortalSessionSchema = z.object({
   url: z.string(),
 });
+/** @deprecated see {@link CustomerPortalSessionSchema}. */
 export type CustomerPortalSessionDTO = z.infer<typeof CustomerPortalSessionSchema>;

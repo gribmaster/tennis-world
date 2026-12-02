@@ -1,44 +1,72 @@
 import {
   BadGatewayException,
-  BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import Stripe from 'stripe';
-import type {
-  CheckoutSessionDTO,
-  CustomerPortalSessionDTO,
-} from '@tennis/contracts';
+import type { CheckoutSessionDTO } from '@tennis/contracts';
 import { PrismaService } from '../prisma/prisma.service';
+import { EntitlementsService } from '../entitlements/entitlements.service';
+import { ownsEdition } from '../entitlements/edition-access';
 import { BILLING_CONFIG, type BillingConfig } from './billing.config';
-import type { CheckoutRequestClass } from './billing.dto';
-import { resolvePlan } from './billing.types';
+import { BUNDLE_CONFIG, type BundleConfig } from '../editions/bundle.config';
+import type { EditionCheckoutRequestClass } from './billing.dto';
+import { buildCheckoutSuccessUrl } from './billing-success-url';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BillingService — Stripe Checkout + Customer Portal for the authed user
-// (Feature 65, intake §5.2). Server-side ONLY: the Stripe secret key never leaves
-// this process, and a response carries only a hosted redirect `url` — no session id,
-// no `cus_`/`sub_`/`pi_`/`cs_`, no secret (the HARD PRIVACY RULE, contracts/billing.ts).
+// BillingService — Stripe Checkout for the authed user (TASK_87 — one-time
+// purchases: a single edition, or the "all editions" bundle; subscriptions removed,
+// there were no paying users yet). The Customer Portal endpoint existed for
+// subscription management and was REMOVED in TASK_87B (nothing to manage in a
+// one-time-purchase model) — `ensureStripeCustomer` stays, checkout still needs it.
+// Server-side ONLY: the Stripe secret key never leaves this process, and a response
+// carries only a hosted redirect `url` — no session id, no `cus_`/`sub_`/`pi_`/`cs_`,
+// no secret, no Stripe Price id (the HARD PRIVACY RULE, contracts/billing.ts).
 //
-// SCOPE (prompt task 14): this feature creates NO Entitlement, marks NO user premium,
-// and adds NO webhook. Checkout only STARTS a payment; fulfillment (the Entitlement
-// grant) arrives later via the signature-verified webhook (Feature 66). So `/v1/me`
-// stays 'free' after a checkout here until that webhook lands.
+// SCOPE: this feature creates NO Entitlement, marks NO user premium, and adds NO
+// webhook. Checkout only STARTS a payment; fulfillment (the Entitlement grant) is the
+// signature-verified webhook's job (`StripeWebhookService`). So `/v1/me` stays as-is
+// after a checkout call here until that webhook lands.
+//
+// ELIGIBILITY (decided here, against the DB, BEFORE any Stripe call — see
+// `resolveCheckoutTarget`): slug unknown → 404; edition not live / unpriced → 409;
+// already owned → 409; `'all'` additionally needs the bundle configured AND ≥2 live
+// editions. Every error carries a stable `code` (never translated client copy) so the
+// web can branch on it without string-matching `message`.
+//
+// METADATA (decision 3, TASK_87): `{ userId, edition: <slug|'all'>, editionId: <id|''> }`
+// on BOTH the session and the PaymentIntent (the refund/dispute webhook handlers see
+// charges, not sessions) — the webhook grants from THIS metadata, never by re-deriving
+// the edition from its current price, so a price change between checkout and webhook
+// delivery can never change what was actually purchased.
 //
 // STRIPE CLIENT (lazy singleton): built on first use from `BillingConfig`, not at
 // construction — so the module boots with NO Stripe env (lint/typecheck/build/dev and
 // the non-Stripe harnesses need no key), and a request with missing config fails
 // cleanly (§9) instead of the app failing to start. `apiVersion` is intentionally
 // omitted so the SDK uses the account's pinned version (Stripe's recommended default).
+// `BillingConfig.stripeApiBase` (test-only) redirects the SDK to a local stub server —
+// see `billing.config.ts`'s header.
 //
 // CUSTOMER REUSE (task 6): one Stripe Customer per User, stored on
 // `User.stripeCustomerId` (@unique). Created lazily on the first checkout/portal call
 // and reused on every subsequent call — the row is the single source of truth, and a
 // concurrent double-create is reconciled below.
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** A resolved, purchasable target: the Stripe Price id + the metadata to stamp. */
+interface CheckoutTarget {
+  readonly priceId: string;
+  /** The exact string the client sent — a slug, or `'all'`. */
+  readonly edition: string;
+  /** The Edition row id, or `''` for the bundle (no single Edition). */
+  readonly editionId: string;
+}
 
 @Injectable()
 export class BillingService {
@@ -48,51 +76,62 @@ export class BillingService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly entitlements: EntitlementsService,
     @Inject(BILLING_CONFIG) private readonly config: BillingConfig,
+    @Inject(BUNDLE_CONFIG) private readonly bundleConfig: BundleConfig,
   ) {}
 
   /**
    * POST /v1/billing/checkout — start a hosted Stripe Checkout for the authed user.
    *
-   *   - resolve the plan key → Stripe price id + mode (server-side registry; a
-   *     disabled subscription plan is a clean 400, task 5).
+   *   - resolve `{ edition }` (a slug, or `'all'`) → a Stripe price id, checking
+   *     eligibility against the DB (never trusting a client-supplied price).
    *   - create/reuse the user's Stripe Customer, persisting `stripeCustomerId`.
-   *   - create a Checkout Session (customer, mode, one server-priced line item,
-   *     success/cancel URLs, `client_reference_id = userId`, metadata userId+plan).
+   *   - create a one-time (`mode: 'payment'`) Checkout Session (customer, one
+   *     server-priced line item, success/cancel URLs, `client_reference_id = userId`,
+   *     metadata on both the session and the PaymentIntent).
    *   - return `{ url }` — the hosted redirect only. NO Entitlement is created.
    */
   async createCheckoutSession(
     userId: string,
-    body: CheckoutRequestClass,
+    body: EditionCheckoutRequestClass,
   ): Promise<CheckoutSessionDTO> {
     // Missing secret key / return URLs → the billing surface is misconfigured on the
-    // SERVER, not a client error → 500 (task 9). Guarded before any Stripe call.
+    // SERVER, not a client error → 500 (task 9). Guarded before any DB/Stripe work, and
+    // its position (first) is unchanged from the pre-TASK_87 behaviour.
     this.assertConfigured();
 
-    // Map the plan KEY to a price id + mode (never a client-supplied price). A
-    // recognised-but-unoffered plan (subscription price unset) is a 400.
-    const resolution = resolvePlan(body.plan, this.config);
-    if (!resolution.ok) {
-      throw new BadRequestException(resolution.reason);
-    }
-    const { priceId, mode } = resolution.resolved;
+    const access = await this.entitlements.getAccess(userId);
+    const target = await this.resolveCheckoutTarget(body.edition, access);
 
     const user = await this.loadUser(userId);
     const customerId = await this.ensureStripeCustomer(user);
+
+    const metadata = {
+      userId,
+      edition: target.edition,
+      editionId: target.editionId,
+    };
 
     let session: Stripe.Checkout.Session;
     try {
       session = await this.getStripe().checkout.sessions.create({
         customer: customerId,
-        mode,
-        line_items: [{ price: priceId, quantity: 1 }],
-        success_url: this.config.successUrl,
+        mode: 'payment',
+        line_items: [{ price: target.priceId, quantity: 1 }],
+        // The web's /billing/return (TASK_88) needs to know which edition this
+        // checkout was for — stamp it on the success URL (TASK_87B decision 1),
+        // never from client-supplied text, only the resolved target.
+        success_url: buildCheckoutSuccessUrl(this.config.successUrl, target.edition),
         cancel_url: this.config.cancelUrl,
-        // Belt-and-braces for the future webhook (intake §5.3): the fulfillment path
-        // maps `customer` → User via stripeCustomerId, and `client_reference_id` is a
-        // fallback. Metadata is echoed back on the session for triage.
+        // Belt-and-braces for the webhook: fulfillment maps `customer` → User via
+        // stripeCustomerId, and `client_reference_id` is a fallback. Metadata is echoed
+        // back on the session for triage, and ALSO stamped on the PaymentIntent (the
+        // refund/dispute webhook handlers see charges, which carry the PaymentIntent's
+        // metadata, not the session's).
         client_reference_id: userId,
-        metadata: { userId, plan: body.plan },
+        metadata,
+        payment_intent_data: { metadata },
       });
     } catch (err) {
       throw this.toStripeHttpError('create Checkout Session', err);
@@ -110,51 +149,77 @@ export class BillingService {
     return { url: session.url };
   }
 
-  /**
-   * POST /v1/billing/portal — open the hosted Stripe Customer Portal for the authed
-   * user. We CREATE the customer lazily if missing (task 7, recommended): "Subscription
-   * & Purchases" should work for a signed-in user even before any purchase, and it
-   * keeps `stripeCustomerId` consistent with the checkout path. Returns `{ url }`.
-   *
-   * The customer is ALWAYS resolved from the session's user — never a client-supplied
-   * id — so a user can only ever open their OWN portal (intake §5.5 scoping).
-   */
-  async createPortalSession(
-    userId: string,
-  ): Promise<CustomerPortalSessionDTO> {
-    this.assertConfigured();
-
-    const user = await this.loadUser(userId);
-    const customerId = await this.ensureStripeCustomer(user);
-
-    let session: Stripe.BillingPortal.Session;
-    try {
-      session = await this.getStripe().billingPortal.sessions.create({
-        customer: customerId,
-        return_url: this.config.portalReturnUrl,
-      });
-    } catch (err) {
-      throw this.toStripeHttpError('create Customer Portal Session', err);
-    }
-
-    if (!session.url) {
-      this.logger.error(
-        `Portal Session created without a URL for customer ${customerId} (user ${userId}).`,
-      );
-      throw new BadGatewayException(
-        'Could not open the billing portal. Please try again.',
-      );
-    }
-
-    return { url: session.url };
-  }
-
   // ── Internals ───────────────────────────────────────────────────────────────
 
   /**
+   * Resolve `edition` (a slug, or the literal `'all'`) to a purchasable
+   * {@link CheckoutTarget}, or throw the matching eligibility error. Every error
+   * carries a stable `code` alongside `message` (the repo's existing exception-body
+   * shape — see e.g. `admin-courts.service.ts`'s `{ message, missing }`).
+   *
+   * Order (decision 2, docs/TASK_87_ONE_TIME_BILLING.md):
+   *   slug unknown → 404 `edition_not_found`
+   *   not live / unpriced → 409 `edition_not_purchasable`
+   *   already owned → 409 `already_owned`
+   * and for `'all'`:
+   *   bundle not configured, or < 2 live editions → 409 `edition_not_purchasable`
+   *   viewer already owns every edition → 409 `already_owned`
+   * A viewer who owns SOME (but not all) editions may still buy the bundle (full
+   * price) — only `access.allEditions` blocks it.
+   */
+  private async resolveCheckoutTarget(
+    edition: string,
+    access: Awaited<ReturnType<EntitlementsService['getAccess']>>,
+  ): Promise<CheckoutTarget> {
+    if (edition === 'all') {
+      if (this.bundleConfig.priceCents === null || this.bundleConfig.stripePriceId === null) {
+        throw new ConflictException({
+          message: 'The all-editions bundle is not currently purchasable.',
+          code: 'edition_not_purchasable',
+        });
+      }
+      const liveCount = await this.prisma.edition.count({ where: { status: 'live' } });
+      if (liveCount < 2) {
+        throw new ConflictException({
+          message: 'The all-editions bundle is not currently purchasable.',
+          code: 'edition_not_purchasable',
+        });
+      }
+      if (access.allEditions) {
+        throw new ConflictException({
+          message: 'You already own every edition.',
+          code: 'already_owned',
+        });
+      }
+      return { priceId: this.bundleConfig.stripePriceId, edition: 'all', editionId: '' };
+    }
+
+    const row = await this.prisma.edition.findUnique({ where: { slug: edition } });
+    if (!row) {
+      throw new NotFoundException({
+        message: `Edition "${edition}" was not found.`,
+        code: 'edition_not_found',
+      });
+    }
+    if (row.status !== 'live' || row.priceCents === null || row.stripePriceId === null) {
+      throw new ConflictException({
+        message: `Edition "${edition}" is not currently purchasable.`,
+        code: 'edition_not_purchasable',
+      });
+    }
+    if (ownsEdition(access, row.id)) {
+      throw new ConflictException({
+        message: `You already own the "${edition}" edition.`,
+        code: 'already_owned',
+      });
+    }
+    return { priceId: row.stripePriceId, edition: row.slug, editionId: row.id };
+  }
+
+  /**
    * Account-level server-misconfig guard: no secret key / no return URLs → 500
-   * (task 9). Does NOT check any specific plan's price — that's the per-plan
-   * `resolvePlan` check the caller runs right after this (task 4).
+   * (task 9). Does NOT check any specific edition's price — that's
+   * `resolveCheckoutTarget`, run right after this.
    */
   private assertConfigured(): void {
     if (!this.config.configuredForCheckout) {
@@ -211,7 +276,7 @@ export class BillingService {
         email: user.email,
         name: user.name ?? undefined,
         // Reverse link for support/reconciliation; the authoritative link is the
-        // `stripeCustomerId` column, resolved by the webhook (Feature 66).
+        // `stripeCustomerId` column, resolved by the webhook.
         metadata: { userId: user.id },
       });
     } catch (err) {
@@ -252,11 +317,21 @@ export class BillingService {
   /**
    * Lazily build (and cache) the Stripe client from config. Called only AFTER
    * `assertConfigured`, so `stripeSecretKey` is non-empty here. `apiVersion` is
-   * omitted so the SDK uses the account's pinned version.
+   * omitted so the SDK uses the account's pinned version. `stripeApiBase` (test-only)
+   * redirects the client to a local stub server — see `billing.config.ts`.
    */
   private getStripe(): Stripe {
     if (!this.stripe) {
-      this.stripe = new Stripe(this.config.stripeSecretKey);
+      this.stripe = new Stripe(
+        this.config.stripeSecretKey,
+        this.config.stripeApiBase
+          ? {
+              host: this.config.stripeApiBase.host,
+              port: this.config.stripeApiBase.port,
+              protocol: this.config.stripeApiBase.protocol,
+            }
+          : undefined,
+      );
     }
     return this.stripe;
   }

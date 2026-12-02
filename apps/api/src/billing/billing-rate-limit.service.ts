@@ -5,20 +5,21 @@ import { BILLING_CONFIG, type BillingConfig } from './billing.config';
 // BillingRateLimitService — a lightweight, DEPENDENCY-FREE, in-memory per-user
 // rate limiter for the billing endpoints (Feature 69, intake §10).
 //
-// SCOPE: this limiter fronts ONLY `POST /v1/billing/checkout` and
-// `POST /v1/billing/portal` (via BillingRateLimitGuard on those two methods). It is
-// NOT global — no public discovery route, no auth magic-link flow, and NOT the Stripe
-// webhook (which Stripe retries on non-2xx) pass through it.
+// SCOPE: this limiter fronts ONLY `POST /v1/billing/checkout` (via
+// BillingRateLimitGuard on that method). It is NOT global — no public discovery
+// route, no auth magic-link flow, and NOT the Stripe webhook (which Stripe retries on
+// non-2xx) pass through it. `POST /v1/billing/portal` and its independent rate-limit
+// budget were REMOVED in TASK_87B (no portal route exists any more), so this is now a
+// single-action limiter keyed on `userId` alone — same shape as
+// `reviews-rate-limit.guard.ts` / `admin-images.controller.ts`'s single-budget limiters.
 //
-// KEY: `${userId}:${action}` — per AUTHENTICATED USER id (not IP), per action, so a
-// user's checkout budget is separate from their portal budget and one user can't
-// exhaust another's. The guard reads `userId` from `req.auth` (set by AuthGuard, which
-// runs first — see the guard file), so an unauthenticated request never even reaches
-// this service (the AuthGuard 401s first).
+// KEY: `userId` — per AUTHENTICATED USER id (not IP). The guard reads `userId` from
+// `req.auth` (set by AuthGuard, which runs first — see the guard file), so an
+// unauthenticated request never even reaches this service (the AuthGuard 401s first).
 //
-// ALGORITHM: a simple FIXED WINDOW. The first hit for a key opens a window of
+// ALGORITHM: a simple FIXED WINDOW. The first hit for a user opens a window of
 // `windowSeconds`; each subsequent hit in that window increments a counter; once the
-// counter would exceed the action's max the request is limited until the window's
+// counter would exceed `checkoutMax` the request is limited until the window's
 // `resetAt`. When a hit lands after `resetAt` the window is reset (fresh count). This is
 // the smallest correct implementation — no timers, no external store; expired entries
 // are pruned lazily on access (and opportunistically swept) so the map can't grow
@@ -31,14 +32,11 @@ import { BILLING_CONFIG, type BillingConfig } from './billing.config';
 // can drop in behind the same `hit()` method without touching the guard or controller.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** The two rate-limited billing actions. Part of the per-user key. */
-export type BillingRateLimitAction = 'checkout' | 'portal';
-
 /** Outcome of a single `hit()` — whether it is allowed and, if not, when to retry. */
 export interface RateLimitResult {
   /** True when the request is within budget; false when it should be rejected (429). */
   allowed: boolean;
-  /** Configured max attempts for this action within the window. */
+  /** Configured max attempts within the window. */
   limit: number;
   /** Requests still allowed in the current window AFTER this hit (0 when limited). */
   remaining: number;
@@ -54,7 +52,7 @@ interface WindowState {
 
 @Injectable()
 export class BillingRateLimitService {
-  /** `${userId}:${action}` → its current window. Pruned lazily; never persisted. */
+  /** `userId` → its current window. Pruned lazily; never persisted. */
   private readonly windows = new Map<string, WindowState>();
 
   /**
@@ -69,28 +67,23 @@ export class BillingRateLimitService {
   ) {}
 
   /**
-   * Record one attempt for `userId` + `action` and report whether it is allowed.
+   * Record one checkout attempt for `userId` and report whether it is allowed.
    *
    * Called by BillingRateLimitGuard BEFORE the handler runs. A `false` result becomes a
    * 429 in the guard (the attempt is still counted — a limited request consumes budget,
    * which is the standard fixed-window behavior and makes hammering the endpoint while
    * limited not "free"). `now` is injectable purely for deterministic tests.
    */
-  hit(
-    userId: string,
-    action: BillingRateLimitAction,
-    now: number = Date.now(),
-  ): RateLimitResult {
-    const limit = this.maxFor(action);
+  hit(userId: string, now: number = Date.now()): RateLimitResult {
+    const limit = this.config.rateLimit.checkoutMax;
     const windowMs = this.config.rateLimit.windowSeconds * 1000;
-    const key = `${userId}:${action}`;
 
-    const existing = this.windows.get(key);
+    const existing = this.windows.get(userId);
     let state: WindowState;
     if (!existing || existing.resetAt <= now) {
       // No window yet, or the previous one has fully elapsed → start a fresh one.
       state = { count: 1, resetAt: now + windowMs };
-      this.windows.set(key, state);
+      this.windows.set(userId, state);
     } else {
       // Within the active window → count this attempt (even if it will be rejected).
       existing.count += 1;
@@ -109,17 +102,10 @@ export class BillingRateLimitService {
     };
   }
 
-  /** The configured max attempts for an action within one window. */
-  private maxFor(action: BillingRateLimitAction): number {
-    return action === 'checkout'
-      ? this.config.rateLimit.checkoutMax
-      : this.config.rateLimit.portalMax;
-  }
-
   /**
    * Drop expired windows so the map reflects only live counters. Prunes eagerly only
    * when the map has grown past SWEEP_THRESHOLD (cheap amortized cost); otherwise the
-   * per-key reset in `hit` is enough. Steady-state memory is O(active users × 2 actions).
+   * per-key reset in `hit` is enough. Steady-state memory is O(active users).
    */
   private maybeSweep(now: number): void {
     if (this.windows.size < BillingRateLimitService.SWEEP_THRESHOLD) return;

@@ -16,6 +16,11 @@ import { EditionsService } from './editions.service';
 // — AuthModule and MeModule already import EntitlementsModule, so this module is
 // imported ONLY by AppModule and never needs to be imported back by Auth/Me
 // (no cycle to manage).
+//
+// BUNDLE_CONFIG is ALSO exported (TASK_87): `BillingModule` imports this module to
+// read the bundle's price/Stripe-price-id for `POST /v1/billing/checkout {edition:'all'}`
+// — the SAME config instance `GET /v1/editions`'s `bundle` field reads, so the two
+// surfaces can never disagree about whether the bundle is configured.
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Module({
@@ -25,6 +30,6 @@ import { EditionsService } from './editions.service';
     { provide: BUNDLE_CONFIG, useFactory: () => loadBundleConfig() },
     EditionsService,
   ],
-  exports: [EditionsService],
+  exports: [EditionsService, BUNDLE_CONFIG],
 })
 export class EditionsModule {}

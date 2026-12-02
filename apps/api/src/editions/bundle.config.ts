@@ -11,10 +11,11 @@
 // that must never silently do the wrong thing.
 //
 // `STRIPE_PRICE_ALL_EDITIONS` is server-only — the web app NEVER sees it (same
-// rule as every other Stripe Price id in this codebase, CLAUDE.md §7). This task
-// adds NO purchase flow (TASK_87 wires the bundle to Stripe Checkout); the price
-// id is read here only so `GET /v1/editions`'s `bundle.purchasable` can be
-// computed without ever leaking the id itself.
+// rule as every other Stripe Price id in this codebase, CLAUDE.md §7). `GET
+// /v1/editions`'s `bundle.purchasable` is computed from this WITHOUT ever leaking
+// the id itself; TASK_87 additionally injects this exact config into
+// `BillingService` (via `EditionsModule`'s export) so `POST /v1/billing/checkout
+// {edition:'all'}` resolves the SAME price id for the real Checkout Session.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface BundleConfig {

@@ -19,7 +19,7 @@ apps/
            (apps/api/prisma: schema, migrations, seed). Modules: auth (magic link +
            Google OAuth), me (profile, saved-courts, collections, exact-location),
            courts, collections, countries, articles, consultations, reviews,
-           entitlements, billing (Stripe checkout/portal), webhooks (Stripe),
+           entitlements, billing (Stripe checkout), webhooks (Stripe),
            admin (TASK_73 — a separate privileged /v1/admin/* surface, see "Admin
            API" below), health, prisma.
   web/     Next.js 15 App Router + React 19 + Tailwind. All user-facing UI.
@@ -399,9 +399,10 @@ after any change in this area.
 
 ## 7. Billing rules
 
-- Stripe Checkout Sessions and Portal Sessions are created **only by the API**
-  (`apps/api/src/billing`, `POST /v1/billing/checkout` → 201, `POST /v1/billing/portal`).
-  The browser receives an opaque hosted URL and navigates to it.
+- Stripe Checkout Sessions are created **only by the API** (`apps/api/src/billing`,
+  `POST /v1/billing/checkout` → 201). The browser receives an opaque hosted URL and
+  navigates to it. `POST /v1/billing/portal` (the Customer Portal) was **removed in
+  TASK_87B** — nothing to manage in the one-time-purchase model (§13 "Billing").
 - **MUST NOT** put `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, or any Price ID in the web
   app. No Stripe.js, no publishable key — the web sends only a plan key
   (`monthly` | `quarterly` | `yearly`).
@@ -426,8 +427,8 @@ after any change in this area.
 - Use test keys with test Price IDs together (`sk_test_…` + test `price_…`). The E2E script
   refuses `sk_live`. Missing Stripe env must stay a clean runtime error (500/400), never a
   boot crash.
-- Billing endpoints are rate-limited in memory per user (checkout 5, portal 10 per window);
-  keep the guard ordering (after `AuthGuard`, per-method).
+- Billing endpoints are rate-limited in memory per user (checkout 5 per window); keep
+  the guard ordering (after `AuthGuard`, per-method).
 - `DEV_FORCE_MEMBERSHIP` (`apps/api/.env`; unset by default) force-overrides the
   *effective* entitlement to `free` or `subscribed` for every signed-in user — a
   local-dev-only shortcut for looking at both states without the Stripe CLI (§ below).
@@ -903,7 +904,8 @@ only.
   "own every edition" one-time purchase) is non-null only when BOTH
   `ALL_EDITIONS_PRICE_CENTS` + `STRIPE_PRICE_ALL_EDITIONS` are configured (boot-time
   refusal if only one is set — `apps/api/src/editions/bundle.config.ts`) AND ≥2 editions
-  are `live`. No purchase endpoint exists yet (TASK_87).
+  are `live`. The purchase endpoint is `POST /v1/billing/checkout` — see "Billing"
+  below.
 - **Web data layer only** (no UI, no page/component touched): `CourtRepository` gains
   `listEditions(): Promise<EditionsResponseDTO>` (mock + HTTP implementations);
   `MockCourtRepository`/`mock-saved.repository.ts`'s `toSummary` set
@@ -923,3 +925,103 @@ only.
   `verify:effective-entitlement`, `verify:court-geo-redaction`, `verify:exact-location`,
   `verify:admin-courts`, `verify:admin-court-import`, `verify:api-parity`,
   `verify:api-auth`, `verify:web-profile`, `verify:admin-ui`.
+
+### Billing (TASK_87)
+
+One-time purchases only — Stripe Checkout `mode: 'payment'`. Subscriptions are
+REMOVED (there were no paying users yet): no plan, no recurring price, no
+`invoice.*`/`customer.subscription.*` handling. The `subscription` `EntitlementKind`
+stays in the schema/`getEffectiveEntitlement` for data compatibility with any
+historical row; nothing creates one any more.
+
+- **`POST /v1/billing/checkout`** body is **`{ edition: string }`** — an Edition
+  **slug**, or the literal **`'all'`** for the bundle (`EditionCheckoutRequestSchema`,
+  `packages/contracts/src/billing.ts`). The OLD `{ plan }` shape
+  (`CheckoutRequestSchema`/`CheckoutRequestDTO`, `BillingPlanKey`,
+  `BillingPlanSchema`/`BillingPlanDTO`) stays exported from `@tennis/contracts`,
+  UNCHANGED and marked `@deprecated`, purely so the web app (migrated in TASK_88)
+  keeps compiling — the API no longer reads it. Auth/CSRF/rate-limit behaviour and
+  the `{ url }` response shape are unchanged.
+- **Eligibility** (`BillingService.resolveCheckoutTarget`, checked against the DB,
+  BEFORE any Stripe call; every error carries a stable `code` alongside `message`):
+  unknown slug → 404 `edition_not_found`; not `live`, or no `priceCents`/
+  `stripePriceId` → 409 `edition_not_purchasable`; viewer already owns it
+  (`ownsEdition`) or owns everything → 409 `already_owned`. For `'all'`: the bundle
+  config unset, or fewer than 2 `live` editions → 409 `edition_not_purchasable`;
+  viewer already owns every edition → 409 `already_owned` — a viewer who owns SOME
+  (not all) editions may still buy the bundle at full price. Billing misconfigured
+  (no secret key / return URLs) is checked FIRST, unchanged position, still a 500.
+- **Price ids**: a single edition's Price id is `Edition.stripePriceId` (admin-set
+  DB column, §11); the bundle's is server-only env `STRIPE_PRICE_ALL_EDITIONS`
+  (`BUNDLE_CONFIG`, now also exported by `EditionsModule` for `BillingModule` to
+  inject). The client NEVER sends or sees a price id. `BillingConfig.prices` /
+  `isPlanConfigured` / `resolvePlan` / `STRIPE_PRICE_MONTHLY` / `_QUARTERLY` /
+  `_YEARLY` are REMOVED.
+- **Stripe session**: `mode: 'payment'`, one line item, `client_reference_id =
+  userId`, and metadata **`{ userId, edition: <slug|'all'>, editionId: <id|''> }`**
+  stamped on BOTH the session (`metadata`) and the PaymentIntent
+  (`payment_intent_data.metadata`) — the refund/dispute webhook handlers see
+  charges, which carry the PaymentIntent's metadata, not the session's. No
+  `subscription_data`, no trial. **`success_url` carries the purchased edition**
+  (`buildCheckoutSuccessUrl`, `billing-success-url.ts`, TASK_87B decision 1): the
+  configured `STRIPE_SUCCESS_URL` (its existing query/fragment untouched) gets
+  `edition=<slug|'all'>` appended, via the `URL` API, from the resolved
+  `CheckoutTarget.edition` — never client text. The web's `/billing/return`
+  (TASK_88) needs this to know WHICH edition a returning checkout was for.
+- **Webhook grant** (`StripeWebhookService`): `checkout.session.completed` with
+  `mode==='payment' && payment_status==='paid'` → grant;
+  `payment_status!=='paid'` → no-op, wait for `checkout.session.async_payment_succeeded`
+  (same grant path) or `.async_payment_failed` (log + ack, no grant). The grant reads
+  **`session.metadata.edition`/`.editionId`** — NEVER the Edition row's current
+  price/status — so a price change (or even an unrelated edit) between checkout and
+  webhook delivery cannot change what was actually bought.
+  `edition==='all'` → `lifetime_unlock`, `editionId=null` (the existing all-access
+  kind, reused as-is — no new kind for the bundle). A specific slug → `edition_unlock`
+  with that edition's id, but ONLY after verifying it (TASK_87B decision 2, below) —
+  anchored (`providerPurchaseId`) on the PaymentIntent id, falling back to the
+  session id only if absent — idempotent upsert, so a replay or a duplicate event is
+  a no-op, never a second row. `invoice.*` / `customer.subscription.*` handling is
+  REMOVED — those event types (and a stray `mode:'subscription'` session, impossible
+  going forward but handled defensively) fall through to the existing "unhandled
+  event → 200" branch.
+- **Edition verified before granting** (TASK_87B decision 2, inside the SAME
+  transaction as the grant write): for a specific-slug purchase, the Edition is
+  looked up by `metadata.editionId` and its CURRENT slug must still equal
+  `metadata.edition`. Either failing (id doesn't exist, or resolves to a different
+  slug) is a logged, recorded **200 no-op — nothing created**, never a 500. Without
+  this, a stale/forged `editionId` would hit the `Entitlement.editionId` FK
+  mid-transaction, rolling back the whole event (including the idempotency row) and
+  returning a 500 that Stripe retries forever. The lookup never substitutes a
+  different edition than the one paid for — an Edition moved back to `coming_soon`
+  or re-priced between checkout and webhook delivery is still granted (decision 4
+  above, re-affirmed: never re-derive from current price/status, only verify
+  existence + slug identity).
+- **Refund/dispute** (`charge.refunded` → `status='refunded'`;
+  `charge.dispute.created` → `status='revoked'`): UNCHANGED — matched by
+  `providerPurchaseId` = the charge's `payment_intent`, flips only rows still
+  `active`. A partial refund still revokes (ambiguous otherwise); re-delivery is a
+  no-op.
+- **No billing-config/plans endpoint existed** before this task, so none was
+  removed. **No cancel-subscription endpoint existed** either. **`POST
+  /v1/billing/portal` (the generic Stripe Customer Portal redirect) was REMOVED in
+  TASK_87B** — nothing to manage in a one-time-purchase model; it had been kept by
+  mistake when TASK_87 shipped. `BillingService.createPortalSession`, the
+  `createPortal` controller route, `portalReturnUrl`/`STRIPE_PORTAL_RETURN_URL`
+  config, and the limiter's separate `portal` budget are all gone —
+  `BillingRateLimitService`/`BillingRateLimitGuard` are now single-action (checkout
+  only), same shape as `reviews-rate-limit.guard.ts`. `CustomerPortalSessionDTO`
+  stays exported from `@tennis/contracts`, marked `@deprecated`, purely because the
+  web still imports it until TASK_88 removes `ManageBillingButton`. `ensureStripeCustomer`
+  stays — checkout still needs it.
+- **Return flow unchanged**: `/billing/return` keeps polling `GET /v1/me`, which
+  already carries `ownedEditionSlugs`/`ownsAllEditions` (TASK_86) — no new endpoint
+  was needed or added.
+- **`STRIPE_API_BASE_URL`** (`billing.config.ts`, TEST-ONLY): redirects the Stripe
+  SDK to a local stub HTTP server via the SDK's own `host`/`port`/`protocol`
+  constructor options (no new dependency) — lets `verify:billing-checkout` assert
+  the exact Checkout Session arguments with NO live Stripe call. Unset everywhere
+  real; the API **refuses to boot** if set under `NODE_ENV=production`.
+- `pnpm --filter @tennis/api verify:billing-checkout` / `verify:stripe-webhook` are
+  this surface's test coverage (rewritten for the one-time model, extended in
+  TASK_87B for the success-URL edition param and the webhook edition-verification
+  cases) — see §2.

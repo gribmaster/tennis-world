@@ -12,7 +12,9 @@ import { BILLING_CONFIG, type BillingConfig } from '../billing/billing.config';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // StripeWebhookService — the ONE place a Stripe event fulfils or revokes an
-// Entitlement (Feature 66, intake §5.3 / §2.3). Public, signature-verified, idempotent.
+// Entitlement (Feature 66, intake §5.3 / §2.3; TASK_87 reworked fulfillment to the
+// one-time per-edition/bundle purchase model — subscription handling removed, there
+// were no paying users yet). Public, signature-verified, idempotent.
 //
 // RESPONSIBILITIES (kept centralized + testable — prompt task 8):
 //   1. Verify the `Stripe-Signature` header against the RAW body + STRIPE_WEBHOOK_SECRET
@@ -22,28 +24,33 @@ import { BILLING_CONFIG, type BillingConfig } from '../billing/billing.config';
 //      transaction as the write. A duplicate delivery hits the PK (P2002) and is a 200
 //      no-op — no double-grant. `Entitlement.providerPurchaseId @unique` is the second
 //      anchor (upsert), so even a distinct event for the same purchase can't double-grant.
-//   3. Fulfil / revoke: create/update/revoke Entitlement rows per event type.
+//   3. Fulfil / revoke: create or revoke Entitlement rows per event type.
 //
 // EFFECTIVE-ACCESS DERIVATION IS NOT HERE. This service only WRITES Entitlement rows;
-// "is the user premium?" stays in EntitlementsService (read-only, Feature 62). A row
-// written here with status=active/expired/refunded is picked up by the next /v1/me read.
+// "is the user premium? which editions does it own?" stays in EntitlementsService
+// (read-only). A row written here with status=active/refunded/revoked is picked up by
+// the next `/v1/me` or `/v1/editions` read.
 //
 // STRIPE CLIENT: lazy singleton built from BillingConfig (same idiom as BillingService),
 // so the module boots with no Stripe env and only builds a client when a real event
-// arrives. `apiVersion` omitted → the account's pinned version (Stripe's default).
+// arrives. `apiVersion` omitted → the account's pinned version (Stripe's default). No
+// event handled here ever needs to CALL Stripe (unlike the old subscription-period-end
+// lookup) — every fact needed is already on the webhook payload — so the client exists
+// only for `webhooks.constructEvent`.
 //
-// PRIVACY: provider ids (cus_/sub_/pi_/cs_) are written ONLY to server-only Entitlement
-// columns + a minimal `metadata` blob (event id + type). They are NEVER surfaced by any
-// DTO — EntitlementsService doesn't even select them. No secret is ever persisted.
+// GRANT SOURCE OF TRUTH (decision 4, TASK_87): the grant reads `session.metadata.edition`
+// / `.editionId` — the values `BillingService` stamped AT CHECKOUT TIME — never the
+// Edition row's CURRENT price/status. A price change (or even an edition being
+// unpublished) between checkout and webhook delivery must not change what was actually
+// purchased and paid for.
 //
-// `customer.subscription.updated` (Feature 71) keeps a subscription entitlement's
-// `status`/`expiresAt` in sync with Stripe's own subscription lifecycle (dunning, cancel-
-// at-period-end, plan/period changes) WITHOUT inventing a new billing policy: it reuses the
-// exact same "live status → active, lapsed status → expired" split that
-// `checkout.session.completed`/`invoice.paid`/`customer.subscription.deleted` already
-// encode, and the SAME time-window rule in EntitlementsService (`expiresAt > now`) that
-// already makes `cancel_at_period_end=true` fall off access at the right moment — no early
-// revoke is needed, `status` legitimately stays `active` until Stripe's period end.
+// EDITION VERIFICATION BEFORE GRANTING (TASK_87B decision 2): a non-bundle grant looks
+// the Edition up by `metadata.editionId` and requires its slug to still equal
+// `metadata.edition` before writing anything. Without this, a stale/forged id would hit
+// the Entitlement's FK constraint mid-transaction, rolling back the ENTIRE event
+// (including the idempotency row) and returning a 500 — which Stripe would then retry
+// forever. A failed lookup/mismatch here is instead a logged, recorded 200 no-op, same
+// as every other "well-formed but unresolvable" case this service handles.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Provider tag for the ProcessedWebhookEvent ledger (shared table, future IAP/CRM differ). */
@@ -52,37 +59,10 @@ const PROVIDER = 'stripe';
 /** The event types this feature fulfils/revokes. Everything else is a recorded 200 no-op. */
 const SUPPORTED_EVENTS = new Set<Stripe.Event['type']>([
   'checkout.session.completed',
-  'invoice.paid',
-  'invoice.payment_succeeded',
-  'customer.subscription.updated',
-  'customer.subscription.deleted',
+  'checkout.session.async_payment_succeeded',
+  'checkout.session.async_payment_failed',
   'charge.refunded',
   'charge.dispute.created',
-]);
-
-/**
- * Stripe subscription statuses that mean "the subscription is currently paid up" — the
- * entitlement stays/becomes active with `expiresAt` = current_period_end (Feature-66/70
- * rule, unchanged): `trialing` counts too since Stripe already treats a trial as access-
- * granting. `active` covers the `cancel_at_period_end=true` case as well — Stripe keeps
- * `status='active'` right up to the period end, so no special-casing is needed: the
- * existing time-window rule in EntitlementsService already drops access the moment
- * `expiresAt` passes, which IS `current_period_end`.
- */
-const LIVE_SUBSCRIPTION_STATUSES = new Set<Stripe.Subscription.Status>(['active', 'trialing']);
-
-/**
- * Stripe subscription statuses that mean "no longer owed access" — mirrors the existing
- * `customer.subscription.deleted` → `expired` policy (onSubscriptionDeleted). Applied here
- * too so a status transition to one of these via `customer.subscription.updated` (which
- * Stripe sends before/instead of a `.deleted` event for some paths, e.g. `unpaid` after
- * exhausting retries, or `incomplete_expired` when the first payment never completes)
- * revokes access the same way. No new policy invented — same target state, same reason.
- */
-const LAPSED_SUBSCRIPTION_STATUSES = new Set<Stripe.Subscription.Status>([
-  'canceled',
-  'unpaid',
-  'incomplete_expired',
 ]);
 
 @Injectable()
@@ -197,8 +177,11 @@ export class StripeWebhookService {
   /**
    * Route a verified event to its handler. Unsupported types are a recorded 200 no-op
    * (already recorded by the caller's `create`) — we don't throw, so Stripe won't retry
-   * events we simply don't act on. Every handler is idempotent on top of the event-id
-   * ledger (they upsert by providerPurchaseId / update by providerSubscriptionId).
+   * events we simply don't act on. This now includes every REMOVED subscription event
+   * (`invoice.paid`, `customer.subscription.*`, …) — they fall through here cleanly;
+   * no code anywhere creates a subscription entitlement any more (the `subscription`
+   * `EntitlementKind` itself stays in the schema for data compatibility with any
+   * historical row, CLAUDE.md §7).
    */
   private async processEvent(
     tx: Prisma.TransactionClient,
@@ -213,15 +196,11 @@ export class StripeWebhookService {
       case 'checkout.session.completed':
         await this.onCheckoutCompleted(tx, event.data.object);
         break;
-      case 'invoice.paid':
-      case 'invoice.payment_succeeded':
-        await this.onInvoicePaid(tx, event.data.object);
+      case 'checkout.session.async_payment_succeeded':
+        await this.onAsyncPaymentSucceeded(tx, event.data.object);
         break;
-      case 'customer.subscription.updated':
-        await this.onSubscriptionUpdated(tx, event.data.object);
-        break;
-      case 'customer.subscription.deleted':
-        await this.onSubscriptionDeleted(tx, event.data.object);
+      case 'checkout.session.async_payment_failed':
+        this.onAsyncPaymentFailed(event.data.object);
         break;
       case 'charge.refunded':
         await this.onChargeRefunded(tx, event.data.object);
@@ -235,18 +214,77 @@ export class StripeWebhookService {
     }
   }
 
-  // ── A. checkout.session.completed → grant ─────────────────────────────────────
+  // ── A. checkout.session.completed / async_payment_succeeded → grant ──────────
 
   /**
-   * A completed Checkout Session fulfils the purchase. Two shapes:
-   *   - mode 'payment'      → a one-time lifetime unlock (kind=lifetime_unlock, expiresAt=null)
-   *   - mode 'subscription' → a subscription (kind=subscription, expiresAt=period end)
+   * A completed Checkout Session. One-time purchases only now (`mode: 'payment'`) — a
+   * `mode: 'subscription'` session (impossible going forward, since checkout no longer
+   * offers one, but a stale/replayed historical event could still carry one) is a clean
+   * no-op, not an error.
    *
-   * User resolution (intake §5.3): prefer `client_reference_id` (we stamp it = userId at
-   * session creation), else map `customer` (cus_…) → User.stripeCustomerId. An unresolvable
-   * session is LOGGED and no-op'd (recorded, 200) — we don't 500 a well-formed event.
+   * Some payment methods (bank transfers, etc.) settle asynchronously: `payment_status`
+   * is `'unpaid'` at `.completed` time and the ACTUAL grant arrives later via
+   * `checkout.session.async_payment_succeeded` (same session shape) — so we only grant
+   * here when `payment_status === 'paid'`; otherwise we wait for that follow-up event.
    */
   private async onCheckoutCompleted(
+    tx: Prisma.TransactionClient,
+    session: Stripe.Checkout.Session,
+  ): Promise<void> {
+    if (session.mode !== 'payment') {
+      this.logger.log(
+        `checkout.session.completed ${session.id}: mode=${session.mode} — not a one-time ` +
+          'purchase (subscriptions are no longer offered). No-op.',
+      );
+      return;
+    }
+    if (session.payment_status !== 'paid') {
+      this.logger.log(
+        `checkout.session.completed ${session.id}: payment_status=${session.payment_status} — ` +
+          'awaiting async payment resolution. No-op.',
+      );
+      return;
+    }
+    await this.grantFromSession(tx, session);
+  }
+
+  /** The async counterpart of the above — same session shape, already `payment_status: 'paid'`. */
+  private async onAsyncPaymentSucceeded(
+    tx: Prisma.TransactionClient,
+    session: Stripe.Checkout.Session,
+  ): Promise<void> {
+    await this.grantFromSession(tx, session);
+  }
+
+  /** An async payment method ultimately failed — nothing to grant; log + ack. */
+  private onAsyncPaymentFailed(session: Stripe.Checkout.Session): void {
+    this.logger.log(
+      `checkout.session.async_payment_failed ${session.id} ` +
+        `(user ${session.metadata?.userId ?? session.client_reference_id ?? 'unknown'}) — ` +
+        'async payment failed, no grant.',
+    );
+  }
+
+  /**
+   * Shared grant path for a paid one-time Checkout Session. Resolves the user, then
+   * grants from `session.metadata` — NEVER by re-querying the Edition's current price
+   * (decision 4: a price change between checkout and webhook must not matter).
+   *
+   *   - `metadata.edition === 'all'`         → `lifetime_unlock`, `editionId = null`
+   *     (the existing "every edition, including ones created later" kind/shape —
+   *     CLAUDE.md §13 "Access" — reused as-is for the bundle; no new kind needed).
+   *   - `metadata.edition === <slug>`, with a non-empty `metadata.editionId` that
+   *     resolves to a real Edition whose CURRENT slug still equals `metadata.edition`
+   *     → `edition_unlock` for that one Edition.
+   *
+   * A session with no `metadata.edition`, a non-`'all'` edition with no
+   * `metadata.editionId`, or an `editionId` that doesn't resolve/match, is
+   * malformed/unresolvable (should never happen for a session `BillingService`
+   * created, but a stale id must never reach the Entitlement FK) — logged with
+   * context, acked 200, nothing written. The anchor for `upsert` is the PaymentIntent
+   * id (durable across replays), falling back to the session id only if somehow absent.
+   */
+  private async grantFromSession(
     tx: Prisma.TransactionClient,
     session: Stripe.Checkout.Session,
   ): Promise<void> {
@@ -254,225 +292,92 @@ export class StripeWebhookService {
     const userId = await this.resolveUserId(tx, session.client_reference_id, customerId);
     if (!userId) {
       this.logger.warn(
-        `checkout.session.completed ${session.id}: could not resolve a User ` +
-          `(client_reference_id=${session.client_reference_id ?? 'null'}, customer=${customerId ?? 'null'}). No-op.`,
+        `${session.id}: could not resolve a User (client_reference_id=` +
+          `${session.client_reference_id ?? 'null'}, customer=${customerId ?? 'null'}). No-op.`,
       );
       return;
     }
 
-    if (session.mode === 'subscription') {
-      const subscriptionId = stringId(session.subscription);
-      // The purchase anchor for a subscription checkout is the subscription id (renewals
-      // update the SAME row); fall back to the session id if somehow absent.
-      const purchaseId = subscriptionId ?? session.id;
-      const expiresAt = await this.resolveSubscriptionEnd(subscriptionId);
-      await this.upsertEntitlement(tx, {
-        userId,
-        kind: 'subscription',
-        purchaseId,
-        customerId,
-        subscriptionId,
-        expiresAt,
-        metadata: this.baseMetadata(session.id, 'checkout.session.completed'),
-      });
-      this.logger.log(`Granted subscription entitlement to user ${userId} (session ${session.id}).`);
+    const edition = session.metadata?.edition;
+    if (!edition) {
+      this.logger.warn(`${session.id}: no metadata.edition on a paid session. No-op.`);
       return;
     }
 
-    // mode 'payment' (or unset) → lifetime unlock. Anchor on the PaymentIntent if present
-    // (the durable purchase id), else the session id.
     const paymentIntentId = stringId(session.payment_intent);
     const purchaseId = paymentIntentId ?? session.id;
+    const metadata = this.baseMetadata(session.id, 'checkout.session.completed', { edition });
+
+    if (edition === 'all') {
+      await this.upsertEntitlement(tx, {
+        userId,
+        kind: 'lifetime_unlock',
+        purchaseId,
+        customerId,
+        editionId: null,
+        metadata,
+      });
+      this.logger.log(`Granted all-editions bundle to user ${userId} (session ${session.id}).`);
+      return;
+    }
+
+    const editionId = session.metadata?.editionId;
+    if (!editionId) {
+      this.logger.warn(
+        `${session.id}: metadata.edition="${edition}" has no metadata.editionId. No-op.`,
+      );
+      return;
+    }
+
+    // Verify the edition BEFORE granting (TASK_87B decision 2): `editionId` is
+    // required by the Entitlement FK, so a stale/forged/deleted id would otherwise
+    // violate the constraint mid-transaction, rolling back the whole event (including
+    // the `ProcessedWebhookEvent` row) and surfacing a 500 that Stripe retries forever.
+    // We also require the id's CURRENT slug to still match `metadata.edition` — if
+    // neither holds, log and ack 200 with nothing created; we never grant by
+    // re-deriving the edition from the id alone (decision 4: only what was actually
+    // paid for, per the checkout-time metadata, is ever granted).
+    // Verify the edition BEFORE granting (TASK_87B decision 2): `editionId` is
+    // required by the Entitlement FK, so a stale/forged/deleted id would otherwise
+    // violate the constraint mid-transaction, rolling back the whole event (including
+    // the `ProcessedWebhookEvent` row) and surfacing a 500 that Stripe retries forever.
+    // We also require the id's CURRENT slug to still match `metadata.edition` — if
+    // neither holds, log and ack 200 with nothing created; we never grant by
+    // re-deriving the edition from the id alone (decision 4: only what was actually
+    // paid for, per the checkout-time metadata, is ever granted).
+    const editionRow = await tx.edition.findUnique({
+      where: { id: editionId },
+      select: { id: true, slug: true },
+    });
+    if (!editionRow || editionRow.slug !== edition) {
+      this.logger.warn(
+        `${session.id}: metadata.editionId="${editionId}" does not resolve to edition ` +
+          `"${edition}" (found: ${editionRow ? `"${editionRow.slug}"` : 'none'}). No-op.`,
+      );
+      return;
+    }
+
     await this.upsertEntitlement(tx, {
       userId,
-      kind: 'lifetime_unlock',
+      kind: 'edition_unlock',
       purchaseId,
       customerId,
-      subscriptionId: null,
-      expiresAt: null,
-      metadata: this.baseMetadata(session.id, 'checkout.session.completed'),
-    });
-    this.logger.log(`Granted lifetime entitlement to user ${userId} (session ${session.id}).`);
-  }
-
-  // ── B. invoice.paid / invoice.payment_succeeded → renew ───────────────────────
-
-  /**
-   * A paid subscription invoice — the initial charge OR a renewal. Push the subscription
-   * entitlement's `expiresAt` forward to the new period end and keep it active. Resolve
-   * the row by providerSubscriptionId (the stable anchor across renewals); if it doesn't
-   * exist yet (e.g. the invoice arrived before checkout.session.completed) we create it,
-   * so access is granted either way.
-   */
-  private async onInvoicePaid(
-    tx: Prisma.TransactionClient,
-    invoice: Stripe.Invoice,
-  ): Promise<void> {
-    const subscriptionId = stringId(readInvoiceSubscription(invoice));
-    if (!subscriptionId) {
-      // A non-subscription invoice (e.g. a one-off). Nothing to renew — no-op.
-      this.logger.log(`invoice ${invoice.id}: no subscription — no-op.`);
-      return;
-    }
-    const customerId = stringId(invoice.customer);
-    const userId = await this.resolveUserId(tx, null, customerId);
-    if (!userId) {
-      this.logger.warn(
-        `invoice ${invoice.id}: could not resolve a User (customer=${customerId ?? 'null'}). No-op.`,
-      );
-      return;
-    }
-
-    const expiresAt = await this.resolveSubscriptionEnd(subscriptionId);
-    await this.upsertEntitlement(tx, {
-      userId,
-      kind: 'subscription',
-      // Anchor on the subscription id so renewals update the SAME purchase row.
-      purchaseId: subscriptionId,
-      customerId,
-      subscriptionId,
-      expiresAt,
-      // A renewal re-activates a previously-lapsed row and clears any stale revocation.
-      reactivate: true,
-      metadata: this.baseMetadata(invoice.id ?? subscriptionId, 'invoice.paid'),
+      editionId,
+      metadata,
     });
     this.logger.log(
-      `Renewed subscription entitlement for user ${userId} (subscription ${subscriptionId}).`,
+      `Granted edition "${edition}" to user ${userId} (session ${session.id}).`,
     );
   }
 
-  // ── C. customer.subscription.updated → sync ───────────────────────────────────
-
-  /**
-   * A subscription's status, `cancel_at_period_end`, or `current_period_end` changed —
-   * this fires for cancel-at-period-end toggles, plan changes, dunning transitions
-   * (`active` → `past_due`), and terminal statuses Stripe sometimes reports here instead
-   * of (or before) a `customer.subscription.deleted` event. Matched by
-   * `providerSubscriptionId`; an unknown subscription (e.g. it belongs to a customer with
-   * no entitlement row yet) is a no-op — there's nothing to sync.
-   *
-   * Policy (reuses the existing rules — no new billing policy):
-   *   - live status (`active`/`trialing`) → keep/restore `active`, sync `expiresAt` to the
-   *     current `current_period_end`. This is ALSO the `cancel_at_period_end=true` path:
-   *     Stripe keeps `status='active'` until the period actually ends, so no extra branch
-   *     is needed — EntitlementsService's existing `expiresAt > now` window already drops
-   *     access exactly at period end. `cancel_at_period_end` itself is stashed in
-   *     `metadata` (display-only; see class header) since the schema has no dedicated
-   *     column and this step does not add one.
-   *   - lapsed status (`canceled`/`unpaid`/`incomplete_expired`) → same effect as
-   *     `onSubscriptionDeleted`: flip to `expired`.
-   *   - any other status (`past_due`, `incomplete`, `paused`) → access-affecting rules for
-   *     these aren't defined anywhere else in the codebase either; we conservatively leave
-   *     `status` untouched (Stripe's own dunning/retry flow governs what happens next) but
-   *     still refresh `expiresAt`/metadata so a later read reflects the latest period info.
-   */
-  private async onSubscriptionUpdated(
-    tx: Prisma.TransactionClient,
-    subscription: Stripe.Subscription,
-  ): Promise<void> {
-    const existing = await tx.entitlement.findFirst({
-      where: { providerSubscriptionId: subscription.id },
-      select: { id: true, status: true },
-    });
-    if (!existing) {
-      this.logger.log(
-        `subscription ${subscription.id} updated: no matching entitlement — no-op.`,
-      );
-      return;
-    }
-
-    const periodEnd = readSubscriptionPeriodEnd(subscription);
-    const expiresAt = periodEnd ? new Date(periodEnd * 1000) : null;
-    const metadata = this.baseMetadata(subscription.id, 'customer.subscription.updated', {
-      cancelAtPeriodEnd: subscription.cancel_at_period_end,
-      subscriptionStatus: subscription.status,
-    });
-
-    if (LIVE_SUBSCRIPTION_STATUSES.has(subscription.status)) {
-      await tx.entitlement.update({
-        where: { id: existing.id },
-        data: {
-          status: 'active',
-          expiresAt,
-          metadata,
-          // A live status is, by definition, not revoked — clear any stale audit so a
-          // dunning recovery (past_due → active) reads as a clean active row again.
-          revokedAt: null,
-          revokedReason: null,
-        },
-      });
-      this.logger.log(
-        `subscription ${subscription.id} updated (status=${subscription.status}, ` +
-          `cancel_at_period_end=${String(subscription.cancel_at_period_end)}) — entitlement synced active.`,
-      );
-      return;
-    }
-
-    if (LAPSED_SUBSCRIPTION_STATUSES.has(subscription.status)) {
-      if (existing.status !== 'active') {
-        // Already lapsed/revoked (e.g. the .deleted event beat this one, or a retry) —
-        // no-op, matching onSubscriptionDeleted's "only flip active rows" guard.
-        return;
-      }
-      await tx.entitlement.update({
-        where: { id: existing.id },
-        data: {
-          status: 'expired',
-          revokedAt: new Date(),
-          revokedReason: 'subscription_deleted',
-          metadata,
-        },
-      });
-      this.logger.log(
-        `subscription ${subscription.id} updated (status=${subscription.status}) — entitlement expired.`,
-      );
-      return;
-    }
-
-    // Transitional status (past_due/incomplete/paused/…) — no access-rule change, but
-    // keep expiresAt/metadata current so it's accurate the moment status resolves.
-    await tx.entitlement.update({
-      where: { id: existing.id },
-      data: { expiresAt, metadata },
-    });
-    this.logger.log(
-      `subscription ${subscription.id} updated (status=${subscription.status}) — ` +
-        'transitional status, entitlement status left unchanged.',
-    );
-  }
-
-  // ── D. customer.subscription.deleted → lapse ──────────────────────────────────
-
-  /**
-   * A cancelled/ended subscription. Flip the matching entitlement to `expired` so it is no
-   * longer effective (EntitlementsService only counts status='active'), stamping the audit
-   * fields. Matched by providerSubscriptionId. Unknown subscription → no-op (nothing to revoke).
-   */
-  private async onSubscriptionDeleted(
-    tx: Prisma.TransactionClient,
-    subscription: Stripe.Subscription,
-  ): Promise<void> {
-    const result = await tx.entitlement.updateMany({
-      where: { providerSubscriptionId: subscription.id, status: 'active' },
-      data: {
-        status: 'expired',
-        revokedAt: new Date(),
-        revokedReason: 'subscription_deleted',
-      },
-    });
-    this.logger.log(
-      `subscription ${subscription.id} deleted — expired ${result.count} entitlement row(s).`,
-    );
-  }
-
-  // ── E. charge.refunded / charge.dispute.created → revoke ──────────────────────
+  // ── B. charge.refunded / charge.dispute.created → revoke ──────────────────────
 
   /**
    * A refunded charge. Revoke the entitlement whose providerPurchaseId is the charge's
-   * PaymentIntent (the same anchor we grant lifetime unlocks under). status=refunded so
-   * effective access drops immediately. Matched only when the charge is fully refunded —
-   * a partial refund of a one-time unlock is ambiguous, so we still revoke (a refund of a
-   * lifetime purchase means the access is no longer owed); documented in the intake note.
+   * PaymentIntent (the same anchor every one-time grant above is upserted under).
+   * status=refunded so effective access drops immediately. Matched only when the charge
+   * is fully refunded — a partial refund is ambiguous, so we still revoke (a refund of a
+   * purchase means the access is no longer owed); documented in the intake note.
    */
   private async onChargeRefunded(
     tx: Prisma.TransactionClient,
@@ -497,33 +402,25 @@ export class StripeWebhookService {
   // ── Entitlement write helpers (centralized — task 8) ──────────────────────────
 
   /**
-   * Create-or-update an active entitlement keyed on `providerPurchaseId @unique`. Re-
-   * delivery of the same purchase is a no-op update (idempotent second anchor, §2.3). The
-   * `reactivate` flag (renewals) re-activates a lapsed row and clears its revocation audit.
+   * Create-or-refresh an active entitlement keyed on `providerPurchaseId @unique`.
+   * Re-delivery of the same purchase (duplicate event id, OR a distinct event for the
+   * same PaymentIntent, e.g. `.completed` followed by a replay) is an idempotent no-op
+   * update — one-time purchases never expire and never need "reactivating": a genuinely
+   * NEW purchase (a fresh PaymentIntent, e.g. buying again after a refund) always gets
+   * its own row via the `create` branch.
    */
   private async upsertEntitlement(
     tx: Prisma.TransactionClient,
     args: {
       userId: string;
-      kind: 'lifetime_unlock' | 'subscription';
+      kind: 'lifetime_unlock' | 'edition_unlock';
       purchaseId: string;
       customerId: string | null;
-      subscriptionId: string | null;
-      expiresAt: Date | null;
-      reactivate?: boolean;
+      editionId: string | null;
       metadata: Prisma.InputJsonValue;
     },
   ): Promise<void> {
-    const {
-      userId,
-      kind,
-      purchaseId,
-      customerId,
-      subscriptionId,
-      expiresAt,
-      reactivate,
-      metadata,
-    } = args;
+    const { userId, kind, purchaseId, customerId, editionId, metadata } = args;
 
     await tx.entitlement.upsert({
       where: { providerPurchaseId: purchaseId },
@@ -533,22 +430,17 @@ export class StripeWebhookService {
         status: 'active',
         source: 'stripe_web',
         startsAt: new Date(),
-        expiresAt,
+        expiresAt: null,
         providerCustomerId: customerId,
-        providerSubscriptionId: subscriptionId,
+        providerSubscriptionId: null,
         providerPurchaseId: purchaseId,
+        editionId,
         metadata,
       },
       update: {
-        // Idempotent refresh. We keep userId/kind/source stable; a renewal moves expiresAt
-        // and (when reactivate) restores active status + clears the revocation audit.
-        expiresAt,
+        // Idempotent refresh — userId/kind/editionId stay stable for the same purchase.
         providerCustomerId: customerId,
-        providerSubscriptionId: subscriptionId,
         metadata,
-        ...(reactivate
-          ? { status: 'active' as const, revokedAt: null, revokedReason: null }
-          : {}),
       },
     });
   }
@@ -610,30 +502,9 @@ export class StripeWebhookService {
   }
 
   /**
-   * Best-effort resolution of a subscription's current period end. If the webhook payload
-   * doesn't carry the subscription object (it usually carries only the id), retrieve it
-   * from Stripe. On any failure we return null (a null expiry means "no known end" — the
-   * row is still granted active; a later invoice.paid will stamp the real end). We never
-   * fail the whole webhook over a missing expiry.
-   */
-  private async resolveSubscriptionEnd(subscriptionId: string | null): Promise<Date | null> {
-    if (!subscriptionId) return null;
-    try {
-      const sub = await this.getStripe().subscriptions.retrieve(subscriptionId);
-      const end = readSubscriptionPeriodEnd(sub);
-      return end ? new Date(end * 1000) : null;
-    } catch (err) {
-      this.logger.warn(
-        `Could not retrieve subscription ${subscriptionId} for period end: ${describe(err)}. Granting with null expiry.`,
-      );
-      return null;
-    }
-  }
-
-  /**
    * Minimal, secret-free metadata: which Stripe object + event drove this write, plus any
-   * caller-supplied EXTRA fields (e.g. `cancelAtPeriodEnd` — display-only, coarse booleans/
-   * enums, never a provider id — the same privacy bar as the rest of this blob).
+   * caller-supplied EXTRA fields (coarse booleans/strings, never a provider id — the same
+   * privacy bar as the rest of this blob).
    */
   private baseMetadata(
     objectId: string,
@@ -653,11 +524,22 @@ export class StripeWebhookService {
   /**
    * Lazily build (and cache) the Stripe client from config. Only called AFTER the
    * `configuredForWebhook` guard, so `stripeSecretKey` is non-empty. `apiVersion` omitted
-   * so the SDK uses the account's pinned version.
+   * so the SDK uses the account's pinned version. `stripeApiBase` (test-only) would
+   * redirect this client too, but no handler here ever calls out to Stripe — it exists
+   * solely for `webhooks.constructEvent`, which makes no network call either way.
    */
   private getStripe(): Stripe {
     if (!this.stripe) {
-      this.stripe = new Stripe(this.config.stripeSecretKey);
+      this.stripe = new Stripe(
+        this.config.stripeSecretKey,
+        this.config.stripeApiBase
+          ? {
+              host: this.config.stripeApiBase.host,
+              port: this.config.stripeApiBase.port,
+              protocol: this.config.stripeApiBase.protocol,
+            }
+          : undefined,
+      );
     }
     return this.stripe;
   }
@@ -675,31 +557,4 @@ function stringId(value: string | { id?: string } | null | undefined): string | 
 /** Error → safe string for logs (never surfaced to the client). */
 function describe(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-/**
- * Read the subscription id off an invoice across Stripe API-version shapes. Older shapes
- * expose `invoice.subscription`; newer ones nest it under `invoice.parent`. We read
- * defensively (the SDK type may not include both) and return whatever is present.
- */
-function readInvoiceSubscription(
-  invoice: Stripe.Invoice,
-): string | { id?: string } | null | undefined {
-  const flat = (invoice as { subscription?: string | { id?: string } | null }).subscription;
-  if (flat) return flat;
-  const parent = (invoice as { parent?: { subscription_details?: { subscription?: string | { id?: string } } } })
-    .parent;
-  return parent?.subscription_details?.subscription ?? null;
-}
-
-/**
- * Read `current_period_end` (unix seconds) off a subscription across API-version shapes.
- * Older shapes put it on the subscription; newer ones put it on the first item. Returns
- * null when neither is present.
- */
-function readSubscriptionPeriodEnd(sub: Stripe.Subscription): number | null {
-  const flat = (sub as { current_period_end?: number }).current_period_end;
-  if (typeof flat === 'number') return flat;
-  const item = sub.items?.data?.[0] as { current_period_end?: number } | undefined;
-  return typeof item?.current_period_end === 'number' ? item.current_period_end : null;
 }

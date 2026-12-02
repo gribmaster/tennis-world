@@ -1,35 +1,33 @@
 /* eslint-disable no-console */
 //
-// Feature 66 — Stripe webhook fulfillment verification (OPT-IN, SYNTHETIC-SIGNATURE).
+// TASK_87 — one-time-purchase webhook fulfillment verification (OPT-IN,
+// SYNTHETIC-SIGNATURE). Rewritten from the old Feature-66/71 subscription harness.
 //
 // WHAT THIS IS (and is NOT):
 // This harness exercises `POST /v1/webhooks/stripe` end-to-end through the REAL endpoint,
 // using SYNTHETIC Stripe event payloads it signs itself with
 // `stripe.webhooks.generateTestHeaderString(payload, secret)` — the same HMAC scheme the
-// API verifies with `stripe.webhooks.constructEvent`. It proves the SIGNATURE + IDEMPOTENCY
-// + FULFILLMENT paths (unsigned→400, bad-sig→400, unsupported→200 recorded, duplicate→200
-// once, checkout→grant, refund→revoke, /v1/me flip, no provider-id leak) — and, as of
-// Feature 71, `customer.subscription.updated` (live-status sync, cancel_at_period_end
-// staying effective until period end, current_period_end changes, and lapsed-status expiry).
+// API verifies with `stripe.webhooks.constructEvent`. It proves the SIGNATURE +
+// IDEMPOTENCY + FULFILLMENT paths for the one-time per-edition/bundle purchase model:
+// unsigned→400, bad-sig→400, unsupported→200 recorded, duplicate→200 once,
+// checkout→edition_unlock grant, bundle checkout→lifetime_unlock (all-access) grant,
+// async payment success/failure, a DB price change between checkout and webhook not
+// mattering, malformed metadata → no-op, refund/dispute→revoke, and that every REMOVED
+// subscription event type (`invoice.paid`, `customer.subscription.*`) is now a harmless
+// 200 no-op.
 //
-// It is NOT a full Stripe API event delivery: the payloads are hand-built (not fetched from
-// Stripe), and the flows chosen (lifetime unlock + refund + subscription sync) require NO
-// outbound Stripe call, so no live Stripe account/network is touched. That means it runs
-// with a FAKE test key (any `sk_test_…` string) + a chosen `STRIPE_WEBHOOK_SECRET` — do not
-// read a green run as "the live Stripe integration works"; for that use the Stripe CLI
-// (`stripe listen --forward-to 127.0.0.1:18001/v1/webhooks/stripe` + `stripe trigger …`).
+// It is NOT a full Stripe API event delivery: the payloads are hand-built (not fetched
+// from Stripe), so no live Stripe account/network is touched — a FAKE test key (any
+// `sk_test_…` string) + a chosen `STRIPE_WEBHOOK_SECRET` are enough.
 //
-// ── OPT-IN / CI SAFETY (prompt task 9/13) ────────────────────────────────────────────
+// ── OPT-IN / CI SAFETY ────────────────────────────────────────────────────────────────
 // NOT in the required CI gate. Two modes:
-//   A. STRIPE_WEBHOOK_SECRET unset → SKIP cleanly, exit 0 (a green no-op; we do NOT fake a
-//      passing integration). Also skips if STRIPE_SECRET_KEY is unset (the API's webhook
-//      returns 500 "not configured", so signed events can't be verified there anyway).
-//   B. STRIPE_WEBHOOK_SECRET (+ STRIPE_SECRET_KEY) set AND matching the running API's env →
-//      the full synthetic-signature run below.
+//   A. STRIPE_WEBHOOK_SECRET unset → SKIP cleanly, exit 0. Also skips if
+//      STRIPE_SECRET_KEY is unset (the API's webhook returns 500 "not configured").
+//   B. STRIPE_WEBHOOK_SECRET (+ STRIPE_SECRET_KEY) set AND matching the running API's
+//      env → the full synthetic-signature run below.
 //
-// The API under test MUST be running with the SAME STRIPE_WEBHOOK_SECRET + STRIPE_SECRET_KEY
-// (constructEvent uses the secret; the service builds a Stripe client from the key). Run:
-//
+// Run:
 //   # apps/api/.env (fake values are fine for THIS harness):
 //   STRIPE_SECRET_KEY=sk_test_dummy
 //   STRIPE_WEBHOOK_SECRET=whsec_dummy_choose_any
@@ -39,35 +37,47 @@
 //     STRIPE_SECRET_KEY=sk_test_dummy STRIPE_WEBHOOK_SECRET=whsec_dummy_choose_any \
 //     pnpm --filter @tennis/api verify:stripe-webhook
 //
-// Scenarios:
-//   A. unsigned webhook              → 400
-//   B. bad-signature webhook         → 400
-//   C. unsupported signed event      → 200 AND a ProcessedWebhookEvent row recorded
-//   D. duplicate signed event        → 200 both times AND exactly ONE ProcessedWebhookEvent
-//   E. checkout.session.completed     → ONE active lifetime entitlement for the user
-//   F. duplicate checkout event      → still exactly ONE entitlement (idempotent)
-//   G. /v1/me flips 'free' → 'lifetime' after the grant
-//   H. exact-location becomes available (200) for a real court after the grant
-//   I. refund event (charge.refunded) → the entitlement is revoked (status=refunded)
-//   J. after revoke, /v1/me is 'free' again and exact-location is 403
-//   (no provider id (cus_/sub_/pi_/cs_) appears in /v1/me or the exact-location response —
-//    checked inline via assertNoProviderLeak at each relevant step, not a standalone scenario)
+// Optionally set `ALL_EDITIONS_PRICE_CENTS` + `STRIPE_PRICE_ALL_EDITIONS` (any values —
+// no live Stripe call is made) to additionally exercise the bundle grant scenario.
 //
-//   customer.subscription.updated (Feature 71):
-//   K. seed an active subscription entitlement (checkout.session.completed, mode=subscription)
-//   L. still-active update → entitlement stays active, expiresAt = current_period_end
-//   M. cancel_at_period_end=true (status still 'active') → entitlement STAYS active/effective
-//      until period end (existing time-window rule); cancelAtPeriodEnd recorded in metadata
-//   N. current_period_end changes → expiresAt is updated to the new value
-//   O. duplicate delivery of the same event → 200 no-op, no duplicate entitlement rows
-//   P. status becomes 'canceled' → entitlement expires (same effect as .deleted), /v1/me
-//      flips to 'free', exact-location 403 again
-//   Q. a further update after an already-lapsed status is a safe no-op
+// Scenarios:
+//   A. unsigned webhook                                → 400
+//   B. bad-signature webhook                            → 400
+//   C. unsupported signed event                         → 200 AND a ProcessedWebhookEvent row
+//   D. duplicate signed event                           → 200 both times AND exactly ONE row
+//   E. checkout.session.completed (mode=payment, paid, edition=<slug>) → ONE active
+//      edition_unlock entitlement, editionId = the real seeded Europe edition
+//   F. duplicate checkout event (same id) + a distinct event for the SAME PaymentIntent
+//      → still exactly ONE entitlement row (idempotent upsert)
+//   G. /v1/me flips 'free' → 'lifetime'; ownedEditionSlugs=['europe'], ownsAllEditions=false
+//   H. exact-location for a REAL premium Europe court flips 403 → 200
+//   I. a price change on the Edition row AFTER checkout (before the webhook fires) does
+//      NOT change what's granted — the webhook reads session.metadata, never the row
+//   I2. (TASK_87B) the edition ALSO switched to `coming_soon` (status + price both
+//      changed) between checkout and webhook → still granted (a fresh purchase)
+//   J. payment_status='unpaid' at .completed → no grant; a later
+//      checkout.session.async_payment_succeeded (same session) → grants
+//   K. checkout.session.async_payment_failed                    → 200, no grant
+//   L. missing metadata.edition / missing metadata.editionId for a non-'all' edition →
+//      200, nothing created
+//   L2. (TASK_87B) metadata.editionId does not resolve to any real Edition → 200,
+//      nothing created, event still recorded, and a duplicate delivery stays a no-op
+//   L3. (TASK_87B) metadata.editionId resolves to a real Edition whose CURRENT slug
+//      does not match metadata.edition (stale/forged pairing) → 200, nothing created
+//   M. unresolvable user (bad client_reference_id + unknown customer) → 200, nothing created
+//   N. bundle checkout (edition='all') → lifetime_unlock, editionId=null;
+//      ownsAllEditions=true after
+//   O. charge.refunded on the edition_unlock purchase → revoked; exact-location for the
+//      premium Europe court goes back to 403; the bundle entitlement (N) is UNAFFECTED
+//   P. charge.dispute.created on the bundle purchase → revoked (status=revoked); /v1/me
+//      is 'free' again
+//   Q. removed subscription events (`customer.subscription.updated`, `invoice.paid`) →
+//      200, no entitlement created (`rg` in CLAUDE.md's report proves no handler exists)
 //
 // CLEANUP: every user/entitlement/token/event this script creates is namespaced
-// (`f66-…@tennis.test`, customer `cus_f66_…`, purchase ids `pi_f66_…`, event ids `evt_f66_…`).
-// Deleted at the end (and defensively at the start). No Stripe test data is created (no
-// outbound Stripe calls in these flows), so there is nothing to clean up on Stripe's side.
+// (`f66-…@tennis.test`, customer `cus_f66_…`, purchase ids `pi_f66_…`, event ids
+// `evt_f66_…`, edition slug `f66-edition-…`). Deleted at the end (and defensively at the
+// start). No Stripe test data is created (no outbound Stripe calls in these flows).
 
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
@@ -83,8 +93,8 @@ const SECRET_KEY = process.env.STRIPE_SECRET_KEY?.trim() ?? '';
 
 const EMAIL_PREFIX = 'f66-';
 const EMAIL_DOMAIN = '@tennis.test';
-// A real, seeded, PUBLISHED court (also used by the parity + exact-location harnesses).
-const REAL_SLUG = 'grand-hotel-tremezzo';
+const EUROPE_EDITION_ID = 'edition_europe';
+const EUROPE_EDITION_SLUG = 'europe';
 
 // ── Tiny assertion harness (matches verify-exact-location / verify-billing-checkout) ──
 
@@ -140,6 +150,28 @@ function makeEvent(type: string, object: Record<string, unknown>): Record<string
     created: Math.floor(Date.now() / 1000),
     livemode: false,
     data: { object },
+  };
+}
+
+/** A paid, mode='payment' checkout.session object for a specific edition purchase. */
+function makeEditionCheckoutSession(opts: {
+  id: string;
+  customerId: string;
+  userId: string;
+  editionSlug: string;
+  editionId: string;
+  paymentIntentId: string;
+  paymentStatus?: string;
+}): Record<string, unknown> {
+  return {
+    id: opts.id,
+    object: 'checkout.session',
+    mode: 'payment',
+    payment_status: opts.paymentStatus ?? 'paid',
+    customer: opts.customerId,
+    client_reference_id: opts.userId,
+    payment_intent: opts.paymentIntentId,
+    metadata: { userId: opts.userId, edition: opts.editionSlug, editionId: opts.editionId },
   };
 }
 
@@ -216,6 +248,20 @@ function assertNoProviderLeak(name: string, body: unknown): void {
   expectTrue(`${name}: no provider-id/secret values leaked`, leaked.length === 0, `leaked: ${leaked.join(', ')}`);
 }
 
+/** A real, published, PREMIUM (isLocked) court under the real seeded Europe edition. */
+async function findPremiumEuropeCourtSlug(): Promise<string> {
+  const court = await prisma.court.findFirst({
+    where: { status: 'published', isLocked: true, country: { editionId: EUROPE_EDITION_ID } },
+    select: { slug: true },
+  });
+  if (!court) {
+    throw new Error(
+      'No premium (isLocked) published court found under edition_europe — is the DB seeded?',
+    );
+  }
+  return court.slug;
+}
+
 // ── Cleanup ─────────────────────────────────────────────────────────────────────────
 
 async function cleanup(): Promise<void> {
@@ -254,7 +300,7 @@ async function preflight(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  console.log('Feature 66 — Stripe webhook fulfillment verification (synthetic signature)');
+  console.log('TASK_87 — Stripe webhook fulfillment verification (one-time purchases, synthetic signature)');
   console.log(`API base: ${API_BASE}\n`);
 
   // OPT-IN GATE (mode A): no webhook secret (or no secret key) → skip cleanly, exit 0.
@@ -276,8 +322,7 @@ async function main(): Promise<void> {
   const email = `${EMAIL_PREFIX}buyer${EMAIL_DOMAIN}`;
   const { userId, customerId } = await seedUser(email);
   const token = await signIn(email);
-  const purchaseId = `pi_f66_${randomBytes(6).toString('hex')}`;
-  const sessionId = `cs_f66_${randomBytes(6).toString('hex')}`;
+  const premiumEuropeCourtSlug = await findPremiumEuropeCourtSlug();
 
   // A. unsigned → 400.
   {
@@ -313,230 +358,433 @@ async function main(): Promise<void> {
     expectTrue('D duplicate event recorded exactly once', count === 1, `count: ${count}`);
   }
 
-  // E. checkout.session.completed (lifetime) → one active lifetime entitlement.
-  const checkoutEvent = makeEvent('checkout.session.completed', {
-    id: sessionId,
-    object: 'checkout.session',
-    mode: 'payment',
-    customer: customerId,
-    client_reference_id: userId,
-    payment_intent: purchaseId,
-  });
+  // E. checkout.session.completed (edition purchase, paid) → one active edition_unlock.
+  const editionPurchaseId = `pi_f66_${randomBytes(6).toString('hex')}`;
+  const editionSessionId = `cs_f66_${randomBytes(6).toString('hex')}`;
+  const editionCheckoutEvent = makeEvent(
+    'checkout.session.completed',
+    makeEditionCheckoutSession({
+      id: editionSessionId,
+      customerId,
+      userId,
+      editionSlug: EUROPE_EDITION_SLUG,
+      editionId: EUROPE_EDITION_ID,
+      paymentIntentId: editionPurchaseId,
+    }),
+  );
   {
-    const { status } = await postWebhook(checkoutEvent);
+    const { status } = await postWebhook(editionCheckoutEvent);
     expectTrue('E checkout.session.completed → 200', status === 200, `got ${status}`);
     const ents = await prisma.entitlement.findMany({ where: { userId } });
-    expectTrue('E one active lifetime entitlement created', ents.length === 1 && ents[0]?.kind === 'lifetime_unlock' && ents[0]?.status === 'active', `ents: ${JSON.stringify(ents.map((e) => ({ k: e.kind, s: e.status })))}`);
-    expectTrue('E entitlement anchored on providerPurchaseId', ents[0]?.providerPurchaseId === purchaseId, `providerPurchaseId: ${ents[0]?.providerPurchaseId}`);
+    expectTrue(
+      'E one active edition_unlock entitlement created',
+      ents.length === 1 && ents[0]?.kind === 'edition_unlock' && ents[0]?.status === 'active',
+      `ents: ${JSON.stringify(ents.map((e) => ({ k: e.kind, s: e.status })))}`,
+    );
+    expectTrue(
+      'E entitlement.editionId = edition_europe',
+      ents[0]?.editionId === EUROPE_EDITION_ID,
+      `editionId: ${ents[0]?.editionId}`,
+    );
+    expectTrue('E entitlement anchored on providerPurchaseId', ents[0]?.providerPurchaseId === editionPurchaseId, `providerPurchaseId: ${ents[0]?.providerPurchaseId}`);
   }
 
   // F. duplicate checkout event → still exactly one entitlement.
   {
-    // Re-send the SAME event id → 200 no-op (event ledger). Also send a DISTINCT event id
-    // carrying the SAME purchase id → still one row (providerPurchaseId upsert anchor).
-    await postWebhook(checkoutEvent);
-    const distinct = makeEvent('checkout.session.completed', {
-      id: sessionId,
-      object: 'checkout.session',
-      mode: 'payment',
-      customer: customerId,
-      client_reference_id: userId,
-      payment_intent: purchaseId,
-    });
+    await postWebhook(editionCheckoutEvent);
+    const distinct = makeEvent(
+      'checkout.session.completed',
+      makeEditionCheckoutSession({
+        id: editionSessionId,
+        customerId,
+        userId,
+        editionSlug: EUROPE_EDITION_SLUG,
+        editionId: EUROPE_EDITION_ID,
+        paymentIntentId: editionPurchaseId,
+      }),
+    );
     await postWebhook(distinct);
     const count = await prisma.entitlement.count({ where: { userId } });
     expectTrue('F duplicate checkout → still exactly one entitlement', count === 1, `count: ${count}`);
   }
 
-  // G. /v1/me flips to 'lifetime'.
+  // G. /v1/me flips to 'lifetime' with ownedEditionSlugs=['europe'].
   {
     const { status, body } = await getMe(token);
-    const membership = (body as { membership?: string } | undefined)?.membership;
+    const me = body as { membership?: string; ownedEditionSlugs?: string[]; ownsAllEditions?: boolean } | undefined;
     expectTrue('G /v1/me → 200', status === 200, `got ${status}`);
-    expectTrue("G /v1/me membership is 'lifetime' after grant", membership === 'lifetime', `membership: ${String(membership)}`);
+    expectTrue("G /v1/me membership is 'lifetime' after grant", me?.membership === 'lifetime', `membership: ${String(me?.membership)}`);
+    expectTrue(
+      "G ownedEditionSlugs = ['europe']",
+      Array.isArray(me?.ownedEditionSlugs) && me!.ownedEditionSlugs!.includes(EUROPE_EDITION_SLUG),
+      `ownedEditionSlugs: ${JSON.stringify(me?.ownedEditionSlugs)}`,
+    );
+    expectTrue('G ownsAllEditions = false', me?.ownsAllEditions === false, `ownsAllEditions: ${String(me?.ownsAllEditions)}`);
     assertNoProviderLeak('G /v1/me', body);
   }
 
-  // H. exact-location becomes available (200) for a real court.
+  // H. exact-location for a real PREMIUM Europe court flips 403 → 200.
   {
-    const { status, body } = await getExactLocation(token, REAL_SLUG);
-    expectTrue('H exact-location → 200 after grant', status === 200, `got ${status}`);
+    const { status, body } = await getExactLocation(token, premiumEuropeCourtSlug);
+    expectTrue('H exact-location → 200 after edition grant', status === 200, `got ${status}`);
     assertNoProviderLeak('H exact-location', body);
   }
 
-  // I. refund (charge.refunded) → entitlement revoked (status=refunded).
+  // I. a price change on the Edition row AFTER checkout does not change what was
+  //    granted — re-fire the SAME event (simulating a retry after the admin changed the
+  //    edition's price) and confirm the grant is unaffected (still edition_unlock/europe).
+  {
+    const original = await prisma.edition.findUniqueOrThrow({ where: { id: EUROPE_EDITION_ID } });
+    await prisma.edition.update({
+      where: { id: EUROPE_EDITION_ID },
+      data: { priceCents: (original.priceCents ?? 0) + 12345 },
+    });
+    try {
+      const retryEvent = makeEvent(
+        'checkout.session.completed',
+        makeEditionCheckoutSession({
+          id: editionSessionId,
+          customerId,
+          userId,
+          editionSlug: EUROPE_EDITION_SLUG,
+          editionId: EUROPE_EDITION_ID,
+          paymentIntentId: editionPurchaseId,
+        }),
+      );
+      await postWebhook(retryEvent);
+      const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: editionPurchaseId } });
+      expectTrue(
+        'I price change between checkout and webhook does not change the grant',
+        ent?.kind === 'edition_unlock' && ent?.editionId === EUROPE_EDITION_ID && ent?.status === 'active',
+        `ent: ${JSON.stringify(ent && { k: ent.kind, e: ent.editionId, s: ent.status })}`,
+      );
+    } finally {
+      await prisma.edition.update({ where: { id: EUROPE_EDITION_ID }, data: { priceCents: original.priceCents } });
+    }
+  }
+
+  // I2. TASK_87B — an edition switched to `coming_soon` AND re-priced BETWEEN checkout
+  //     and webhook delivery is still granted: the webhook verifies existence + slug
+  //     identity only, never current status/price (decision 2/4). A DEDICATED user (not
+  //     the main `userId`) so this grant doesn't leave a stray active entitlement that
+  //     would corrupt the later scenarios' revoke/`/v1/me` assertions for `userId`.
+  {
+    const i2Email = `${EMAIL_PREFIX}i2${EMAIL_DOMAIN}`;
+    const { userId: i2UserId, customerId: i2CustomerId } = await seedUser(i2Email);
+
+    const original = await prisma.edition.findUniqueOrThrow({ where: { id: EUROPE_EDITION_ID } });
+    await prisma.edition.update({
+      where: { id: EUROPE_EDITION_ID },
+      data: { status: 'coming_soon', priceCents: (original.priceCents ?? 0) + 54321 },
+    });
+    try {
+      const purchaseId = `pi_f66_${randomBytes(6).toString('hex')}`;
+      const evt = makeEvent(
+        'checkout.session.completed',
+        makeEditionCheckoutSession({
+          id: `cs_f66_${randomBytes(6).toString('hex')}`,
+          customerId: i2CustomerId,
+          userId: i2UserId,
+          editionSlug: EUROPE_EDITION_SLUG,
+          editionId: EUROPE_EDITION_ID,
+          paymentIntentId: purchaseId,
+        }),
+      );
+      const { status } = await postWebhook(evt);
+      expectTrue('I2 checkout.session.completed → 200 even while the edition is coming_soon', status === 200, `got ${status}`);
+      const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: purchaseId } });
+      expectTrue(
+        'I2 still granted (status+price change between checkout and webhook does not matter)',
+        ent?.kind === 'edition_unlock' && ent?.editionId === EUROPE_EDITION_ID && ent?.status === 'active',
+        `ent: ${JSON.stringify(ent && { k: ent.kind, e: ent.editionId, s: ent.status })}`,
+      );
+    } finally {
+      await prisma.edition.update({
+        where: { id: EUROPE_EDITION_ID },
+        data: { status: original.status, priceCents: original.priceCents },
+      });
+    }
+  }
+
+  // J. payment_status='unpaid' at .completed → no grant; async_payment_succeeded grants.
+  const asyncPurchaseId = `pi_f66_${randomBytes(6).toString('hex')}`;
+  const asyncSessionId = `cs_f66_${randomBytes(6).toString('hex')}`;
+  // A second namespaced user so this scenario's grant/no-grant is unambiguous.
+  const asyncEmail = `${EMAIL_PREFIX}async${EMAIL_DOMAIN}`;
+  const { userId: asyncUserId, customerId: asyncCustomerId } = await seedUser(asyncEmail);
+  {
+    const unpaidEvent = makeEvent(
+      'checkout.session.completed',
+      makeEditionCheckoutSession({
+        id: asyncSessionId,
+        customerId: asyncCustomerId,
+        userId: asyncUserId,
+        editionSlug: EUROPE_EDITION_SLUG,
+        editionId: EUROPE_EDITION_ID,
+        paymentIntentId: asyncPurchaseId,
+        paymentStatus: 'unpaid',
+      }),
+    );
+    const { status } = await postWebhook(unpaidEvent);
+    expectTrue('J unpaid .completed → 200', status === 200, `got ${status}`);
+    const countBefore = await prisma.entitlement.count({ where: { userId: asyncUserId } });
+    expectTrue('J no grant yet (payment_status unpaid)', countBefore === 0, `count: ${countBefore}`);
+
+    const succeededEvent = makeEvent(
+      'checkout.session.async_payment_succeeded',
+      makeEditionCheckoutSession({
+        id: asyncSessionId,
+        customerId: asyncCustomerId,
+        userId: asyncUserId,
+        editionSlug: EUROPE_EDITION_SLUG,
+        editionId: EUROPE_EDITION_ID,
+        paymentIntentId: asyncPurchaseId,
+      }),
+    );
+    const succeeded = await postWebhook(succeededEvent);
+    expectTrue('J async_payment_succeeded → 200', succeeded.status === 200, `got ${succeeded.status}`);
+    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: asyncPurchaseId } });
+    expectTrue(
+      'J async_payment_succeeded grants the edition',
+      ent?.kind === 'edition_unlock' && ent?.editionId === EUROPE_EDITION_ID && ent?.status === 'active',
+      `ent: ${JSON.stringify(ent && { k: ent.kind, e: ent.editionId, s: ent.status })}`,
+    );
+  }
+
+  // K. async_payment_failed → 200, no grant.
+  {
+    const failedPurchaseId = `pi_f66_${randomBytes(6).toString('hex')}`;
+    const failedEvent = makeEvent(
+      'checkout.session.async_payment_failed',
+      makeEditionCheckoutSession({
+        id: `cs_f66_${randomBytes(6).toString('hex')}`,
+        customerId: asyncCustomerId,
+        userId: asyncUserId,
+        editionSlug: EUROPE_EDITION_SLUG,
+        editionId: EUROPE_EDITION_ID,
+        paymentIntentId: failedPurchaseId,
+      }),
+    );
+    const { status } = await postWebhook(failedEvent);
+    expectTrue('K async_payment_failed → 200', status === 200, `got ${status}`);
+    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: failedPurchaseId } });
+    expectTrue('K no entitlement created for the failed purchase', ent === null, `ent: ${JSON.stringify(ent)}`);
+  }
+
+  // L. malformed metadata → 200, nothing created.
+  {
+    const noEditionEvent = makeEvent('checkout.session.completed', {
+      id: `cs_f66_${randomBytes(6).toString('hex')}`,
+      object: 'checkout.session',
+      mode: 'payment',
+      payment_status: 'paid',
+      customer: asyncCustomerId,
+      client_reference_id: asyncUserId,
+      payment_intent: `pi_f66_${randomBytes(6).toString('hex')}`,
+      metadata: { userId: asyncUserId }, // no `edition`
+    });
+    const r1 = await postWebhook(noEditionEvent);
+    expectTrue('L missing metadata.edition → 200', r1.status === 200, `got ${r1.status}`);
+
+    const noEditionIdPurchaseId = `pi_f66_${randomBytes(6).toString('hex')}`;
+    const noEditionIdEvent = makeEvent('checkout.session.completed', {
+      id: `cs_f66_${randomBytes(6).toString('hex')}`,
+      object: 'checkout.session',
+      mode: 'payment',
+      payment_status: 'paid',
+      customer: asyncCustomerId,
+      client_reference_id: asyncUserId,
+      payment_intent: noEditionIdPurchaseId,
+      metadata: { userId: asyncUserId, edition: 'some-slug' }, // no `editionId`
+    });
+    const r2 = await postWebhook(noEditionIdEvent);
+    expectTrue('L missing metadata.editionId for a non-all edition → 200', r2.status === 200, `got ${r2.status}`);
+    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: noEditionIdPurchaseId } });
+    expectTrue('L nothing created for malformed metadata', ent === null, `ent: ${JSON.stringify(ent)}`);
+  }
+
+  // L2. TASK_87B decision 2 — metadata.editionId that does not resolve to any real
+  //     Edition → 200, nothing created, the event is still recorded (idempotency), and a
+  //     duplicate delivery of the SAME event stays a no-op (never retried into existing).
+  {
+    const nonexistentEditionId = `f66-nonexistent-edition-${randomBytes(4).toString('hex')}`;
+    const purchaseId = `pi_f66_${randomBytes(6).toString('hex')}`;
+    const evt = makeEvent(
+      'checkout.session.completed',
+      makeEditionCheckoutSession({
+        id: `cs_f66_${randomBytes(6).toString('hex')}`,
+        customerId: asyncCustomerId,
+        userId: asyncUserId,
+        editionSlug: 'f66-ghost-slug',
+        editionId: nonexistentEditionId,
+        paymentIntentId: purchaseId,
+      }),
+    );
+    const first = await postWebhook(evt);
+    expectTrue('L2 non-existent editionId → 200', first.status === 200, `got ${first.status}`);
+    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: purchaseId } });
+    expectTrue('L2 nothing created for a non-existent editionId', ent === null, `ent: ${JSON.stringify(ent)}`);
+    const recorded = await prisma.processedWebhookEvent.findUnique({ where: { id: evt.id as string } });
+    expectTrue('L2 event still recorded as processed', recorded !== null);
+
+    const second = await postWebhook(evt);
+    expectTrue('L2 duplicate delivery of the same event → 200 (idempotent no-op)', second.status === 200, `got ${second.status}`);
+    const entAfterRetry = await prisma.entitlement.findUnique({ where: { providerPurchaseId: purchaseId } });
+    expectTrue('L2 duplicate delivery still creates nothing', entAfterRetry === null, `ent: ${JSON.stringify(entAfterRetry)}`);
+  }
+
+  // L3. TASK_87B decision 2 — metadata.editionId resolves to a REAL Edition, but its
+  //     CURRENT slug does not match metadata.edition (a stale/forged pairing) → 200,
+  //     nothing created. Uses the real edition_europe id with a mismatched slug.
+  {
+    const purchaseId = `pi_f66_${randomBytes(6).toString('hex')}`;
+    const evt = makeEvent(
+      'checkout.session.completed',
+      makeEditionCheckoutSession({
+        id: `cs_f66_${randomBytes(6).toString('hex')}`,
+        customerId: asyncCustomerId,
+        userId: asyncUserId,
+        editionSlug: 'f66-not-the-real-slug',
+        editionId: EUROPE_EDITION_ID,
+        paymentIntentId: purchaseId,
+      }),
+    );
+    const { status } = await postWebhook(evt);
+    expectTrue('L3 editionId/slug mismatch → 200', status === 200, `got ${status}`);
+    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: purchaseId } });
+    expectTrue('L3 nothing created for an editionId/slug mismatch', ent === null, `ent: ${JSON.stringify(ent)}`);
+  }
+
+  // M. unresolvable user (bad client_reference_id, unknown customer) → 200, nothing created.
+  {
+    const purchaseId = `pi_f66_${randomBytes(6).toString('hex')}`;
+    const evt = makeEvent('checkout.session.completed', {
+      id: `cs_f66_${randomBytes(6).toString('hex')}`,
+      object: 'checkout.session',
+      mode: 'payment',
+      payment_status: 'paid',
+      customer: `cus_f66_unknown_${randomBytes(4).toString('hex')}`,
+      client_reference_id: `nonexistent-user-${randomBytes(4).toString('hex')}`,
+      payment_intent: purchaseId,
+      metadata: { userId: 'irrelevant', edition: EUROPE_EDITION_SLUG, editionId: EUROPE_EDITION_ID },
+    });
+    const { status } = await postWebhook(evt);
+    expectTrue('M unresolvable user → 200', status === 200, `got ${status}`);
+    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: purchaseId } });
+    expectTrue('M nothing created for an unresolvable user', ent === null, `ent: ${JSON.stringify(ent)}`);
+  }
+
+  // N. bundle checkout (edition='all') → lifetime_unlock, editionId=null. The webhook
+  //    grant path never reads ALL_EDITIONS_PRICE_CENTS/STRIPE_PRICE_ALL_EDITIONS (it only
+  //    trusts session.metadata.edition==='all', stamped by BillingService at checkout
+  //    time) — unlike verify:billing-checkout's eligibility gate, so this scenario runs
+  //    unconditionally, independent of BUNDLE_CONFIGURED.
+  const bundlePurchaseId = `pi_f66_${randomBytes(6).toString('hex')}`;
+  {
+    const bundleEvent = makeEvent('checkout.session.completed', {
+      id: `cs_f66_${randomBytes(6).toString('hex')}`,
+      object: 'checkout.session',
+      mode: 'payment',
+      payment_status: 'paid',
+      customer: customerId,
+      client_reference_id: userId,
+      payment_intent: bundlePurchaseId,
+      metadata: { userId, edition: 'all', editionId: '' },
+    });
+    const { status } = await postWebhook(bundleEvent);
+    expectTrue('N bundle checkout.session.completed → 200', status === 200, `got ${status}`);
+    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: bundlePurchaseId } });
+    expectTrue(
+      'N bundle grants lifetime_unlock with editionId=null',
+      ent?.kind === 'lifetime_unlock' && ent?.editionId === null && ent?.status === 'active',
+      `ent: ${JSON.stringify(ent && { k: ent.kind, e: ent.editionId, s: ent.status })}`,
+    );
+    const me = await getMe(token);
+    const meBody = me.body as { ownsAllEditions?: boolean } | undefined;
+    expectTrue('N ownsAllEditions = true after the bundle grant', meBody?.ownsAllEditions === true, `ownsAllEditions: ${String(meBody?.ownsAllEditions)}`);
+  }
+
+  // O. refund on the EDITION purchase → revoked; exact-location 403 again; the bundle
+  //    entitlement (N) is unaffected (viewer still owns everything via the bundle).
   {
     const evt = makeEvent('charge.refunded', {
       id: `ch_f66_${randomBytes(6).toString('hex')}`,
       object: 'charge',
-      payment_intent: purchaseId,
+      payment_intent: editionPurchaseId,
       customer: customerId,
       refunded: true,
     });
     const { status } = await postWebhook(evt);
-    expectTrue('I charge.refunded → 200', status === 200, `got ${status}`);
-    const ent = await prisma.entitlement.findFirst({ where: { userId } });
-    expectTrue('I entitlement status is refunded', ent?.status === 'refunded', `status: ${ent?.status}`);
-    expectTrue('I revokedReason = refund, revokedAt set', ent?.revokedReason === 'refund' && ent?.revokedAt !== null, `reason: ${ent?.revokedReason}`);
+    expectTrue('O charge.refunded → 200', status === 200, `got ${status}`);
+    const editionEnt = await prisma.entitlement.findUnique({ where: { providerPurchaseId: editionPurchaseId } });
+    expectTrue('O edition entitlement status is refunded', editionEnt?.status === 'refunded', `status: ${editionEnt?.status}`);
+    expectTrue(
+      'O revokedReason = refund, revokedAt set',
+      editionEnt?.revokedReason === 'refund' && editionEnt?.revokedAt !== null,
+      `reason: ${editionEnt?.revokedReason}`,
+    );
+    const bundleEnt = await prisma.entitlement.findUnique({ where: { providerPurchaseId: bundlePurchaseId } });
+    expectTrue('O the bundle entitlement is unaffected (still active)', bundleEnt?.status === 'active', `status: ${bundleEnt?.status}`);
+
+    // The viewer still owns the bundle (all-access), so exact-location stays 200 — the
+    // refund of the SPECIFIC edition purchase doesn't matter while all-access holds.
+    const stillOpen = await getExactLocation(token, premiumEuropeCourtSlug);
+    expectTrue(
+      'O exact-location still 200 (bundle all-access still covers it)',
+      stillOpen.status === 200,
+      `got ${stillOpen.status}`,
+    );
   }
 
-  // J. after revoke, /v1/me is 'free' again and exact-location is 403.
+  // P. dispute on the BUNDLE purchase → revoked; now access is fully gone, exact-location
+  //    for the premium Europe court goes back to 403, /v1/me is 'free' again.
   {
-    const me = await getMe(token);
-    const membership = (me.body as { membership?: string } | undefined)?.membership;
-    expectTrue("J /v1/me is 'free' after revoke", membership === 'free', `membership: ${String(membership)}`);
-    const exact = await getExactLocation(token, REAL_SLUG);
-    expectTrue('J exact-location → 403 after revoke', exact.status === 403, `got ${exact.status}`);
-  }
-
-  // ── customer.subscription.updated scenarios (separate subscription purchase anchor,
-  //    seeded via checkout.session.completed mode='subscription' so we start from a real
-  //    active subscription entitlement rather than reaching into Prisma directly) ────────
-
-  const subscriptionId = `sub_f66_${randomBytes(6).toString('hex')}`;
-  const subPurchaseId = subscriptionId; // BillingService anchors subscriptions on the sub id.
-  const initialPeriodEnd = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60; // +30d
-
-  function makeSubscriptionObject(overrides: Record<string, unknown>): Record<string, unknown> {
-    return {
-      id: subscriptionId,
-      object: 'subscription',
-      customer: customerId,
-      status: 'active',
-      cancel_at_period_end: false,
-      current_period_end: initialPeriodEnd,
-      ...overrides,
-    };
-  }
-
-  // K. seed an active subscription (checkout.session.completed, mode=subscription).
-  {
-    const evt = makeEvent('checkout.session.completed', {
-      id: `cs_f66_${randomBytes(6).toString('hex')}`,
-      object: 'checkout.session',
-      mode: 'subscription',
-      customer: customerId,
-      client_reference_id: userId,
-      subscription: subscriptionId,
+    const evt = makeEvent('charge.dispute.created', {
+      id: `dp_f66_${randomBytes(6).toString('hex')}`,
+      object: 'dispute',
+      payment_intent: bundlePurchaseId,
     });
     const { status } = await postWebhook(evt);
-    expectTrue('K seed subscription checkout → 200', status === 200, `got ${status}`);
-    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: subPurchaseId } });
+    expectTrue('P charge.dispute.created → 200', status === 200, `got ${status}`);
+    const bundleEnt = await prisma.entitlement.findUnique({ where: { providerPurchaseId: bundlePurchaseId } });
+    expectTrue('P bundle entitlement status is revoked', bundleEnt?.status === 'revoked', `status: ${bundleEnt?.status}`);
     expectTrue(
-      'K subscription entitlement created (active, kind=subscription)',
-      ent?.kind === 'subscription' && ent?.status === 'active',
-      `ent: ${JSON.stringify(ent && { k: ent.kind, s: ent.status })}`,
+      'P revokedReason = chargeback, revokedAt set',
+      bundleEnt?.revokedReason === 'chargeback' && bundleEnt?.revokedAt !== null,
+      `reason: ${bundleEnt?.revokedReason}`,
     );
-  }
 
-  // L. customer.subscription.updated, still active → entitlement stays active,
-  //    expiresAt reflects current_period_end.
-  {
-    const evt = makeEvent('customer.subscription.updated', makeSubscriptionObject({}));
-    const { status } = await postWebhook(evt);
-    expectTrue('L customer.subscription.updated (active) → 200', status === 200, `got ${status}`);
-    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: subPurchaseId } });
-    expectTrue('L entitlement remains active', ent?.status === 'active', `status: ${ent?.status}`);
-    expectTrue(
-      'L expiresAt matches current_period_end',
-      ent?.expiresAt?.getTime() === initialPeriodEnd * 1000,
-      `expiresAt: ${ent?.expiresAt?.toISOString()} expected: ${new Date(initialPeriodEnd * 1000).toISOString()}`,
-    );
     const me = await getMe(token);
     const membership = (me.body as { membership?: string } | undefined)?.membership;
-    expectTrue("L /v1/me is 'subscription' while active", membership === 'subscription', `membership: ${String(membership)}`);
+    expectTrue("P /v1/me is 'free' again after both revokes", membership === 'free', `membership: ${String(membership)}`);
+
+    const exact = await getExactLocation(token, premiumEuropeCourtSlug);
+    expectTrue('P exact-location → 403 after both revokes', exact.status === 403, `got ${exact.status}`);
   }
 
-  // M. cancel_at_period_end=true (status still 'active') → entitlement STAYS active/
-  //    effective right up to expiresAt (no early revoke) — the existing time-window rule,
-  //    not a new one. cancelAtPeriodEnd itself is recorded in metadata (display-only; no
-  //    schema change in this step).
+  // Q. removed subscription events → 200, no entitlement created (handlers are gone).
   {
-    const evt = makeEvent(
-      'customer.subscription.updated',
-      makeSubscriptionObject({ cancel_at_period_end: true }),
+    const before = await prisma.entitlement.count();
+    const subUpdated = await postWebhook(
+      makeEvent('customer.subscription.updated', {
+        id: `sub_f66_${randomBytes(6).toString('hex')}`,
+        object: 'subscription',
+        customer: customerId,
+        status: 'active',
+      }),
     );
-    const { status } = await postWebhook(evt);
-    expectTrue('M cancel_at_period_end=true → 200', status === 200, `got ${status}`);
-    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: subPurchaseId } });
-    expectTrue('M entitlement still active (access continues until period end)', ent?.status === 'active', `status: ${ent?.status}`);
-    const meta = ent?.metadata as Record<string, unknown> | null;
-    expectTrue('M metadata records cancelAtPeriodEnd=true', meta?.cancelAtPeriodEnd === true, `metadata: ${JSON.stringify(meta)}`);
-    const me = await getMe(token);
-    const membership = (me.body as { membership?: string } | undefined)?.membership;
-    expectTrue("M /v1/me still 'subscription' (effective until period end)", membership === 'subscription', `membership: ${String(membership)}`);
-    assertNoProviderLeak('M /v1/me', me.body);
-  }
-
-  // N. current_period_end changes (e.g. Stripe extended/renewed the period without a
-  //    separate invoice.paid in this synthetic run) → expiresAt is updated to the new value.
-  const extendedPeriodEnd = initialPeriodEnd + 30 * 24 * 60 * 60; // +30 more days
-  {
-    const evt = makeEvent(
-      'customer.subscription.updated',
-      makeSubscriptionObject({ cancel_at_period_end: false, current_period_end: extendedPeriodEnd }),
+    expectTrue('Q customer.subscription.updated → 200 (unhandled no-op)', subUpdated.status === 200, `got ${subUpdated.status}`);
+    const invoicePaid = await postWebhook(
+      makeEvent('invoice.paid', {
+        id: `in_f66_${randomBytes(6).toString('hex')}`,
+        object: 'invoice',
+        customer: customerId,
+        subscription: `sub_f66_${randomBytes(6).toString('hex')}`,
+      }),
     );
-    const { status } = await postWebhook(evt);
-    expectTrue('N current_period_end change → 200', status === 200, `got ${status}`);
-    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: subPurchaseId } });
-    expectTrue(
-      'N expiresAt updated to the new current_period_end',
-      ent?.expiresAt?.getTime() === extendedPeriodEnd * 1000,
-      `expiresAt: ${ent?.expiresAt?.toISOString()} expected: ${new Date(extendedPeriodEnd * 1000).toISOString()}`,
-    );
-    expectTrue('N entitlement still active', ent?.status === 'active', `status: ${ent?.status}`);
-  }
-
-  // O. duplicate delivery of the SAME event id → 200 no-op, no duplicate entitlement rows,
-  //    state unchanged (idempotency via ProcessedWebhookEvent).
-  {
-    const evt = makeEvent(
-      'customer.subscription.updated',
-      makeSubscriptionObject({ cancel_at_period_end: false, current_period_end: extendedPeriodEnd }),
-    );
-    const first = await postWebhook(evt);
-    const second = await postWebhook(evt);
-    expectTrue('O duplicate customer.subscription.updated → 200 both', first.status === 200 && second.status === 200, `${first.status}/${second.status}`);
-    const count = await prisma.entitlement.count({ where: { providerSubscriptionId: subscriptionId } });
-    expectTrue('O still exactly one entitlement row for the subscription', count === 1, `count: ${count}`);
-    const processedCount = await prisma.processedWebhookEvent.count({ where: { id: evt.id as string } });
-    expectTrue('O event recorded exactly once in ProcessedWebhookEvent', processedCount === 1, `count: ${processedCount}`);
-  }
-
-  // P. status becomes 'canceled' → entitlement expires (same effect as customer.subscription.deleted),
-  //    /v1/me flips back to 'free', exact-location 403 again.
-  {
-    const evt = makeEvent(
-      'customer.subscription.updated',
-      makeSubscriptionObject({ status: 'canceled', cancel_at_period_end: true }),
-    );
-    const { status } = await postWebhook(evt);
-    expectTrue('P status=canceled → 200', status === 200, `got ${status}`);
-    const ent = await prisma.entitlement.findUnique({ where: { providerPurchaseId: subPurchaseId } });
-    expectTrue('P entitlement status is expired', ent?.status === 'expired', `status: ${ent?.status}`);
-    expectTrue(
-      'P revokedReason = subscription_deleted, revokedAt set',
-      ent?.revokedReason === 'subscription_deleted' && ent?.revokedAt !== null,
-      `reason: ${ent?.revokedReason}`,
-    );
-    const me = await getMe(token);
-    const membership = (me.body as { membership?: string } | undefined)?.membership;
-    expectTrue("P /v1/me is 'free' after cancellation", membership === 'free', `membership: ${String(membership)}`);
-    const exact = await getExactLocation(token, REAL_SLUG);
-    expectTrue('P exact-location → 403 after cancellation', exact.status === 403, `got ${exact.status}`);
-  }
-
-  // Q. a further update after an already-lapsed status is a safe no-op (doesn't resurrect
-  //    or double-revoke) — re-sends 'canceled' again with a distinct event id.
-  {
-    const evt = makeEvent(
-      'customer.subscription.updated',
-      makeSubscriptionObject({ status: 'canceled', cancel_at_period_end: true }),
-    );
-    const { status } = await postWebhook(evt);
-    expectTrue('Q repeat canceled update (distinct event id) → 200', status === 200, `got ${status}`);
-    const count = await prisma.entitlement.count({ where: { providerSubscriptionId: subscriptionId } });
-    expectTrue('Q still exactly one entitlement row (no resurrection/duplicate)', count === 1, `count: ${count}`);
+    expectTrue('Q invoice.paid → 200 (unhandled no-op)', invoicePaid.status === 200, `got ${invoicePaid.status}`);
+    const after = await prisma.entitlement.count();
+    expectTrue('Q no entitlement created by either removed-event type', after === before, `before=${before} after=${after}`);
   }
 
   await cleanup();
@@ -556,7 +804,10 @@ function summarize(): void {
     process.exit(1);
   }
   console.log(
-    '\n\x1b[32mVERIFICATION PASSED — signature gate, idempotency, lifetime grant, /v1/me flip, and refund revocation all hold (synthetic signatures; not a live Stripe delivery).\x1b[0m\n',
+    '\n\x1b[32mVERIFICATION PASSED — signature gate, idempotency, edition/bundle grants, async ' +
+      'payment handling, price-change independence, malformed-metadata safety, refund/dispute ' +
+      'revocation, and removed-subscription-event no-ops all hold (synthetic signatures; not a ' +
+      'live Stripe delivery).\x1b[0m\n',
   );
 }
 

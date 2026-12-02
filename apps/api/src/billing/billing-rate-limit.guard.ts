@@ -7,14 +7,13 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { RequestWithAuth } from '../auth/auth.types';
-import {
-  BillingRateLimitService,
-  type BillingRateLimitAction,
-} from './billing-rate-limit.service';
+import { BillingRateLimitService } from './billing-rate-limit.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BillingRateLimitGuard (Feature 69, intake §10) — applied ONLY to the two
-// BillingController methods (per-method `@UseGuards`), AFTER AuthGuard.
+// BillingRateLimitGuard (Feature 69, intake §10) — applied to BillingController's
+// `createCheckout` method (`@UseGuards`), AFTER AuthGuard. `POST /v1/billing/portal`
+// (and its independent rate-limit budget) was REMOVED in TASK_87B — this is now the
+// only billing route the guard fronts.
 //
 // GUARD ORDER: NestJS runs guards in the order they appear. The controller lists
 // `@UseGuards(AuthGuard, BillingRateLimitGuard)` — so AuthGuard runs FIRST and has
@@ -24,9 +23,7 @@ import {
 // key on. If `req.auth` were somehow missing we fail CLOSED with a 401 rather than key
 // the limiter on an anonymous bucket.
 //
-// ACTION: derived from the route's static suffix (`checkout` | `portal`) via the
-// handler name — NOT from user input — so the two actions keep independent per-user
-// budgets. This guard touches no other route; the public discovery endpoints, the auth
+// This guard touches no other route; the public discovery endpoints, the auth
 // magic-link flow, and the signature-verified Stripe webhook are all UNAFFECTED.
 //
 // 429 BEHAVIOR (task 3): when `hit()` reports `allowed=false` we set a `Retry-After`
@@ -53,8 +50,7 @@ export class BillingRateLimitGuard implements CanActivate {
       throw new HttpException('Authentication required.', HttpStatus.UNAUTHORIZED);
     }
 
-    const action = this.actionFor(context);
-    const result = this.limiter.hit(userId, action);
+    const result = this.limiter.hit(userId);
     if (result.allowed) {
       return true;
     }
@@ -64,16 +60,5 @@ export class BillingRateLimitGuard implements CanActivate {
     res.setHeader('Retry-After', String(result.retryAfterSeconds));
 
     throw new HttpException(RATE_LIMITED_MESSAGE, HttpStatus.TOO_MANY_REQUESTS);
-  }
-
-  /**
-   * Map the handler to its rate-limit action from the method name on BillingController
-   * (`createCheckout` → 'checkout', `createPortal` → 'portal'). Server-derived, never
-   * from the request body/params. Defaults to 'checkout' (the stricter budget) if the
-   * name is ever unrecognized, so an unmapped route can only be MORE restricted.
-   */
-  private actionFor(context: ExecutionContext): BillingRateLimitAction {
-    const handlerName = context.getHandler().name;
-    return handlerName === 'createPortal' ? 'portal' : 'checkout';
   }
 }

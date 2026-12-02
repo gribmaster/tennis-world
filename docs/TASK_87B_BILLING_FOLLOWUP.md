@@ -1,0 +1,28 @@
+# TASK 87B — Billing follow-up: success-URL edition param, webhook hardening, portal removal, and **actually run the suites**
+
+**Model: Sonnet 5, reasoning effort: high.** Follow-up to TASK_87 (`docs/TASK_87_ONE_TIME_BILLING.md` is still the spec for everything not repeated here). Review of the TASK_87 delivery found three gaps and one process failure. Fix them; do not rework what is already right (eligibility, session creation, metadata on session + PaymentIntent, grant/refund/dispute paths, removed subscription handlers, stub-server technique).
+
+## 0. Environment gate — read this first
+
+TASK_87 was reported without running any DB-backed suite ("no Docker/Postgres in this sandbox"). That is **not an acceptable end state**: an untested payment path is not done. Before touching code, get a database: `pnpm db:up` (or whatever CLAUDE.md §2 says), `pnpm --filter @tennis/api prisma:migrate:deploy`, `db:seed`, build and start the API as the other tasks did. **If you truly cannot get Postgres running, stop immediately and report that single fact — do not write code, do not report "implemented".** Kill any leftover background shell from earlier work (a stray `find /` was still running for 53 minutes).
+
+## 1. Fixes (decisions already made)
+
+1. **Success URL carries the edition.** TASK_87 decision 3 required it and it is missing: `success_url: this.config.successUrl` is passed through untouched. Build the URL per session with the `URL` API: keep the configured URL (including its existing query, e.g. the default `…/profile?checkout=success`), add `edition=<slug|all>` (the validated slug or the literal `all` — never client text), URL-encoded. The cancel URL is unchanged. The web's `BillingReturn` (TASK_88) relies on this to wait for the *right* edition. Unit-test the builder: plain URL, URL with query, URL with fragment, slug with hyphen (`middle-east`), `all`.
+2. **Webhook: verify the edition before granting.** `grantFromSession` trusts `metadata.editionId` blindly; an id that does not exist violates the FK inside the transaction, the whole event rolls back (including the `processedWebhookEvent` row), the endpoint returns 500, and Stripe retries it for days. Required behaviour (TASK_87 decision 4): inside the same transaction load the Edition by `editionId`; it must exist **and** `edition.slug === metadata.edition`; otherwise log a warning with session id and metadata and **return 200 with nothing created**. Same for a user that does not exist (already handled — keep). Do not grant by looking the slug up when the id is missing or mismatched. Never use the Edition's current price/status for anything (an edition set back to `coming_soon` after checkout must still be granted).
+3. **Remove the billing portal** (TASK_87 decision 4 said so; it was kept and not reported). Delete `POST /v1/billing/portal`, `BillingService.createPortalSession`, `portalReturnUrl` config + `STRIPE_PORTAL_RETURN_URL` (env example, docs, CLAUDE.md), its harness cases and its rate-limit case, and the controller route doc. Keep `CustomerPortalSessionDTO` in `packages/contracts` marked `@deprecated` with the other deprecated billing types (the web still imports it until TASK_88 removes it; the web must keep typechecking and building). `ensureStripeCustomer` stays (checkout uses it).
+4. Everything else from TASK_87 stays as delivered. Re-read the TASK_87 Testing list and make sure every bullet in it has a check (several may already exist — list which).
+
+## 2. Testing (this is the main deliverable of this task)
+
+Run and report real numbers for: `verify:billing-checkout`, `verify:stripe-webhook`, `verify-billing-rate-limit` (whatever the scripts are called — find them), and the whole regression list from TASK_87 (`verify:edition-access`, `verify:editions`, `verify:effective-entitlement`, `verify:court-geo-redaction`, `verify:exact-location`, `verify:api-parity`, `verify:api-auth` sub-harnesses, `verify:admin-courts`, `verify:admin-court-import`, `verify:web-profile`, `verify:admin-ui`, root `pnpm typecheck`, `pnpm lint`, `pnpm build`) with `Skipped: 0` (explain any skip). The real-Stripe E2E script needs live keys: do not run it; state that, and confirm it still typechecks.
+
+New/extended checks required: success URL contains `edition=<slug>` in the captured stub request (and `edition=all` for the bundle) while keeping the configured query; webhook with a **non-existent `editionId`** → 200, no entitlement, event recorded as processed, second delivery still a no-op; **slug/id mismatch** → 200, nothing created; edition switched to `coming_soon` and price changed between checkout and webhook → still granted; portal route now 404 and absent from the module; `rg -n "billing/portal|createPortalSession|portalReturnUrl|STRIPE_PORTAL_RETURN_URL" apps/api CLAUDE.md` output (only the deprecated contract type may remain — paste it). Prove two of the new checks can fail (e.g. skip the edition lookup; drop the `edition=` param) and restore.
+
+## Do not touch
+
+Web app, admin app, TASK_85/86 code, Prisma schema/migrations, entitlement logic, the removed subscription handlers (do not resurrect), env var names other than the portal one. No new dependency. No git commit or push.
+
+## Report
+
+1. Confirmation that Postgres/API were really running (commands + one line of proof). 2. Files changed. 3. The final success-URL builder and the new webhook edition-verification snippet. 4. `rg` output for removed portal symbols. 5. Check totals for every suite listed in §2, no unexplained skips; the failing-then-passing proofs. 6. Anything else noticed (report only). 7. Exact commands run.
