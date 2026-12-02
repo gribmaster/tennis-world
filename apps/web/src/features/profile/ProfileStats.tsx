@@ -16,7 +16,7 @@
 // Saved's Collections tab (the "Your Folders" section reads the SAME
 // getSavedCollections() data this stat counts), and Countries opens Saved's Wishlist Map
 // tab (which plots this visitor's own saved courts — the same courts countriesCount is
-// derived from) instead of the unrelated browse-everything /map screen.
+// derived from) instead of the unrelated browse-everything /courts screen.
 
 import { CourtGlyph, CollectGlyph, MapGlyph } from '@/features/saved';
 import { ProfileStatLink } from './ProfileStatLink';

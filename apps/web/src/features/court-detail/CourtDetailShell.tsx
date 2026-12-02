@@ -58,7 +58,7 @@ import type { CourtImageDTO } from '@tennis/contracts';
 //
 // `backControl` (the mobile pill overlay) and `desktopBackControl` (the plain-text link
 // above the grid) are both passed in from the page so their harness-asserted
-// `fallbackHref="/map"` pairing lives in page.tsx, per CLAUDE.md §5. `infoPanelTop`
+// `fallbackHref="/courts"` pairing lives in page.tsx, per CLAUDE.md §5. `infoPanelTop`
 // (title/location row/chips/description) and `reviewOrUnlockCard` (the review card or the
 // dark unlock card) are SERVER-rendered content from page.tsx too — this shell only
 // decides WHERE they sit and, for `reviewOrUnlockCard`, renders it TWICE (mobile end-of-

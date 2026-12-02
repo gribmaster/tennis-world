@@ -35,7 +35,7 @@ export function UserCollectionEmptyState() {
       <p className="body-l mt-3 max-w-[460px] text-stone">
         Add courts from any court page using “Add to Collection.”
       </p>
-      <PendingLink href="/map" className="btn btn-primary mt-8 inline-flex">
+      <PendingLink href="/courts" className="btn btn-primary mt-8 inline-flex">
         Explore the Map
         <ArrowRightGlyph />
       </PendingLink>

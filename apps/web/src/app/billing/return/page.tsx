@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { AppShell, PageContainer } from '@/components/layout';
+import { navViewerFrom } from '@/components/layout/nav-items';
 import { BillingReturn } from '@/features/billing';
 import { ConsultationTrigger } from '@/features/consultation';
 import { PaywallTrigger } from '@/features/paywall';
-import { isSignedIn } from '@/lib/session.server';
+import { getViewerAuthState } from '@/lib/session.server';
 
 // Post-checkout return page (`/billing/return`) — Feature 67.
 //
@@ -42,10 +43,10 @@ export const metadata: Metadata = {
 
 export default async function BillingReturnRoute() {
   // Reached right after checkout — the visitor is signed in (real session or demo mode),
-  // so the header user icon should point at /profile like the rest of the private flow.
-  const signedIn = await isSignedIn();
+  // so the nav should light Membership/Collections like the rest of the private flow.
+  const { signedIn, isMember } = await getViewerAuthState();
   return (
-    <AppShell signedIn={signedIn}>
+    <AppShell viewer={navViewerFrom({ signedIn, isMember })}>
       <PageContainer className="py-section-lg md:py-section-xl">
         <Suspense
           fallback={

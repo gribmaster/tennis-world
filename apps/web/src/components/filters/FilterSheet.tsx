@@ -87,10 +87,10 @@ export interface FilterSheetProps {
   /** Dismiss without committing (backdrop, Escape, close control). */
   onClose: () => void;
   /**
-   * Label for the primary commit button. Defaults to "Show results" (Map's own
-   * in-place apply, unchanged). Home passes "View on map" (Task 54) since
-   * applying there now NAVIGATES to /map instead of narrowing Home's own list in
-   * place — the label should say what will actually happen.
+   * Label for the primary commit button. Defaults to "Show results" (the Courts
+   * screen's own in-place apply, unchanged — the only current caller). A caller that
+   * instead NAVIGATES to `/courts` on apply (rather than narrowing its own in-memory
+   * list in place) should pass a label that says so, e.g. "View on map".
    */
   primaryCtaLabel?: string;
 }

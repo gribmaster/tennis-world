@@ -21,13 +21,13 @@ import { PendingCardLink } from '@/components/navigation';
 //   • label `fontSize:12, fontWeight:500, marginTop:6`; count `fontSize:10,
 //     color:'var(--stone)', marginTop:2` (lines 1344–1345).
 //
-// ── DESTINATION: /map?q=<country name> ──────────────────────────────────────────────────
+// ── DESTINATION: /courts?q=<country name> ─────────────────────────────────────────────────
 // A country is not a collection and has no detail route of its own. It navigates to the
-// Map with the country name pre-seeded as the free-text query: `GET /v1/courts`'s `q`
-// already searches the country name, and the in-memory `narrowCourts` predicate the Map
-// uses matches it the same way, so this filters correctly TODAY with no new filter
-// dimension and no change to the shared filter module (Features 73/74). The name is
-// URL-encoded — country names contain spaces.
+// Courts list (TASK_89: moved from `/map`) with the country name pre-seeded as the
+// free-text query: `GET /v1/courts`'s `q` already searches the country name, and the
+// in-memory `narrowCourts` predicate the Courts screen uses matches it the same way, so
+// this filters correctly TODAY with no new filter dimension and no change to the shared
+// filter module (Features 73/74). The name is URL-encoded — country names contain spaces.
 //
 // PENDING STATES (CLAUDE.md §4 rule 1): the whole item is the target ⇒ `PendingCardLink`
 // (the intake suggested `PendingLink` as an alternative; the item is a photo card with two
@@ -67,7 +67,7 @@ export function CountriesStrip({ countries, title = DEFAULT_TITLE }: CountriesSt
             return (
               <li key={country.isoCode} className="w-[90px] shrink-0 md:w-24">
                 <PendingCardLink
-                  href={`/map?q=${encodeURIComponent(country.name)}`}
+                  href={`/courts?q=${encodeURIComponent(country.name)}`}
                   ariaLabel={`${country.name} — ${countLabel}`}
                   className="block rounded-lg text-center"
                 >

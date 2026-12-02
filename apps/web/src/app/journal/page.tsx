@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
 import { AppShell } from '@/components/layout';
+import { navViewerFrom } from '@/components/layout/nav-items';
 import { JournalHero, JournalGrid } from '@/features/journal';
 import { repositories } from '@/lib/repositories';
-import { isSignedIn } from '@/lib/session.server';
+import { getViewerAuthState } from '@/lib/session.server';
 
 // Journal page (`/journal`) — a Phase-1 screen (Feature 16). Resolves the "All
 // articles" CTA in HomeJournalTeaser and the header/footer "Journal" nav link.
@@ -25,10 +26,13 @@ export const metadata: Metadata = {
 };
 
 export default async function JournalPage() {
-  const [articles, signedIn] = await Promise.all([repositories.journal.list(), isSignedIn()]);
+  const [articles, { signedIn, isMember }] = await Promise.all([
+    repositories.journal.list(),
+    getViewerAuthState(),
+  ]);
 
   return (
-    <AppShell signedIn={signedIn}>
+    <AppShell viewer={navViewerFrom({ signedIn, isMember })}>
       <JournalHero />
       <JournalGrid articles={articles} />
     </AppShell>

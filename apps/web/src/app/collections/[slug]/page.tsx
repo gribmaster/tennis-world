@@ -7,8 +7,10 @@ import {
   type CollectionMapCta,
 } from '@/features/collection-detail';
 import { courtDisplay } from '@/components/court';
+import { navViewerFrom } from '@/components/layout/nav-items';
 import { repositories, AuthRequiredError } from '@/lib/repositories';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
+import { getViewerAuthState } from '@/lib/session.server';
 
 // Collection Detail page (`/collections/[slug]`) — a Phase-1 screen (Feature 17),
 // restyled to v3 in TASK_60: a mobile full-bleed hero under the pill nav + an
@@ -101,6 +103,11 @@ export default async function CollectionDetailPage({
     }
   }
 
+  // Nav viewer state (TASK_89) — a separate cached `/v1/me` read, independent of the
+  // degrade-on-401 block above (that one only needs a boolean; the nav pill also needs
+  // edition ownership).
+  const { isMember } = await getViewerAuthState();
+
   // The `guest` row is checked first — a logged-out visitor never sees the map,
   // regardless of masking. `courtDisplay(...).masked` already folds in each court's own
   // `viewerHasAccess`, so a viewer who owns this collection's one locked edition
@@ -109,7 +116,7 @@ export default async function CollectionDetailPage({
   const mapCta: CollectionMapCta = !signedIn ? 'guest' : anyMasked ? 'unlock' : 'map';
 
   return (
-    <AppShell overHero signedIn={signedIn}>
+    <AppShell overHero viewer={navViewerFrom({ signedIn, isMember })}>
       <CollectionDetailShell
         collection={collection}
         signedIn={signedIn}

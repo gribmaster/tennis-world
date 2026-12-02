@@ -56,7 +56,7 @@ function MapCtaButton({ mapCta, className }: { mapCta: CollectionMapCta; classNa
 
   if (mapCta === 'guest') {
     return (
-      <PendingLink href="/signin?redirectTo=/map" className={className}>
+      <PendingLink href="/signin?redirectTo=/courts" className={className}>
         {label}
       </PendingLink>
     );
@@ -69,7 +69,7 @@ function MapCtaButton({ mapCta, className }: { mapCta: CollectionMapCta; classNa
     );
   }
   return (
-    <PendingLink href="/map" className={className}>
+    <PendingLink href="/courts" className={className}>
       {label}
     </PendingLink>
   );

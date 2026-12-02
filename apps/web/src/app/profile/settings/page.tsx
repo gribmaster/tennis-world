@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AppShell, PageContainer } from '@/components/layout';
+import { navViewerFrom } from '@/components/layout/nav-items';
 import { BackButton, PendingLink } from '@/components/navigation';
 import { SettingsMenuCard } from '@/features/profile';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
@@ -47,8 +48,12 @@ export default async function ProfileSettingsPage() {
   const repositories = await getRepositoriesForRequest();
   const user = await loadOrSignIn(() => repositories.user.getCurrentUser(), '/profile/settings');
 
+  // Private page — if it rendered, the visitor is signed in. Nav viewer (TASK_89)
+  // derives from the SAME `user` already loaded above, not a second read.
+  const isMember = (user.ownsAllEditions ?? false) || (user.ownedEditionSlugs?.length ?? 0) > 0;
+
   return (
-    <AppShell signedIn>
+    <AppShell viewer={navViewerFrom({ signedIn: true, isMember })}>
       <PageContainer className="py-section-lg md:py-section-xl min-h-[70vh]">
         <div className="mx-auto max-w-[480px]">
           {/* Desktop plain-text back link, above the heading (hidden on mobile, which

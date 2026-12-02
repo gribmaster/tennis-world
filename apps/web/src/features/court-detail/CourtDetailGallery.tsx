@@ -166,7 +166,7 @@ function ImageGlyph({ size = 12 }: { size?: number }) {
 export interface CourtDetailGalleryHeroProps {
   /**
    * The overlaid control row's left slot — the shared `BackButton` (CLAUDE.md §5). The
-   * page owns it so the harness-asserted `fallbackHref="/map"` / label `Courts` pairing
+   * page owns it so the harness-asserted `fallbackHref="/courts"` / label `Courts` pairing
    * stays in page.tsx. Mobile only (TASK_59: `md:hidden`) — desktop gets its own
    * plain-text Back link above the grid instead, rendered by `CourtDetailShell`.
    */

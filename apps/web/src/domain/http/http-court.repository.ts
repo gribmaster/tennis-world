@@ -13,7 +13,7 @@
 // viewer-aware redaction (`redactCourtGeo`) sees the REAL caller when one exists — a
 // server component using the cookie-less singleton (`new HttpCourtRepository()`, no
 // arg) always reads as anonymous, which is the deliberately safe default; a
-// request-scoped instance (`getRepositoriesForRequest()`, used by `/map` and
+// request-scoped instance (`getRepositoriesForRequest()`, used by `/courts` and
 // `/courts/[slug]`) carries the viewer's session so an entitled visitor still sees a
 // locked court's approximate position.
 //

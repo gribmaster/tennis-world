@@ -10,8 +10,9 @@
 // when `initialData` is omitted (e.g. the paywall modal, opened ad hoc from anywhere
 // in the app with no server round trip of its own).
 //
-// ROW STATE is a pure function of one `EditionDTO` (`resolveEditionRowState`, exported
-// so it's unit-testable without rendering anything):
+// ROW STATE is a pure function of one `EditionDTO` (`resolveEditionRowState`, in the
+// sibling `edition-row-state.ts` — NOT in this `'use client'` file; see that module's
+// header for why, and re-exported from here for existing client call sites):
 //   • owned               → "Unlocked" badge, no button.
 //   • purchasable (live, priced, not owned) → price + "Unlock" button (starts checkout
 //     for that slug directly via `PaywallCheckoutButton`).
@@ -22,41 +23,18 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
-import type { BundleDTO, EditionDTO, EditionsResponseDTO } from '@tennis/contracts';
+import type { EditionDTO, EditionsResponseDTO } from '@tennis/contracts';
 import { getClientRepositories } from '@/lib/repositories.client';
 import { useElementPending } from '@/components/navigation';
 import { InlineSpinner } from '@/components/ui';
 import { PaywallCheckoutButton } from './PaywallCheckoutButton';
+import { resolveEditionRowState, shouldShowBundleRow } from './edition-row-state';
+
+export { resolveEditionRowState, shouldShowBundleRow } from './edition-row-state';
+export type { EditionRowState } from './edition-row-state';
 
 /** A real file in public/placeholders — used when an edition has no preview image. */
 const FALLBACK_IMAGE = '/placeholders/ben-hershey-K9HgyI3qmqA-unsplash.jpg';
-
-export type EditionRowState = 'owned' | 'purchasable' | 'coming_soon' | 'live_not_purchasable';
-
-/**
- * Pure classification of one edition row — no React, so this is directly unit
- * testable (see `verify-web-editions.ts`). `purchasable`/`live_not_purchasable` are
- * both "live" but only the former has a price+Stripe-id set; both read the same
- * "Coming soon" copy, so callers that only need display state can treat the two as
- * one case and callers that need to know whether a price exists can still tell them
- * apart.
- */
-export function resolveEditionRowState(edition: EditionDTO): EditionRowState {
-  if (edition.owned) return 'owned';
-  if (edition.status !== 'live') return 'coming_soon';
-  return edition.purchasable ? 'purchasable' : 'live_not_purchasable';
-}
-
-/**
- * Whether the "own every edition" bundle row should render — only when the caller
- * opted in (`showBundle`), the API actually offers one (`bundle !== null`, meaning the
- * bundle config is set AND ≥2 editions are live, per `GET /v1/editions`), and the
- * viewer doesn't already own it. Pure, so it's unit-testable without rendering
- * anything (see `verify-web-editions.ts`).
- */
-export function shouldShowBundleRow(bundle: BundleDTO | null, showBundle: boolean): boolean {
-  return showBundle && bundle !== null && !bundle.owned;
-}
 
 export interface EditionPurchaseListProps {
   /** Server-fetched response, when the caller already has one (skips the client fetch). */

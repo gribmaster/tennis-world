@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AppShell, PageContainer } from '@/components/layout';
+import { navViewerFrom } from '@/components/layout/nav-items';
 import { PendingLink } from '@/components/navigation';
 import {
   ProfileCollectionsStrip,
@@ -101,8 +102,12 @@ export default async function ProfilePage({
   const collectionsCount = savedCollections.length;
   const countriesCount = new Set(savedCourts.map((court) => court.country)).size;
 
+  // Private page — if it rendered, the visitor is signed in. Nav viewer (TASK_89)
+  // derives from the SAME `user` already loaded above, not a second read.
+  const isMember = (user.ownsAllEditions ?? false) || (user.ownedEditionSlugs?.length ?? 0) > 0;
+
   return (
-    <AppShell signedIn>
+    <AppShell viewer={navViewerFrom({ signedIn: true, isMember })}>
       <PageContainer className="pt-8 pb-section-lg md:pt-11 md:pb-section-xl min-h-[70vh]">
         <div className="mx-auto max-w-[1120px]">
           {/* Page-local gear row — now a circle (TASK_61). The wordmark stays AppHeader's

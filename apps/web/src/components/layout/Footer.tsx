@@ -19,7 +19,8 @@ import { PendingLink } from '@/components/navigation';
 // HomePaywallBand / MapSearchBar take for local copy).
 //
 // LINK STATUS:
-//   • "Explore" links point at REAL Phase-1 routes (/map, /collections, /journal).
+//   • "Explore" links point at REAL routes: /courts (the court list), /map (the
+//     editions picker, TASK_89), /collections, /journal.
 //   • "Company" links now point at REAL routes too: About → /about, Privacy →
 //     /privacy, Terms → /terms (the static pages built in Feature 29), and Contact →
 //     a `mailto:` (matching the prototype). None are placeholders anymore.
@@ -46,6 +47,7 @@ const COLUMNS: FooterColumn[] = [
   {
     title: 'Explore',
     links: [
+      { label: 'Courts', href: '/courts' },
       { label: 'Map', href: '/map' },
       { label: 'Collections', href: '/collections' },
       { label: 'Journal', href: '/journal' },

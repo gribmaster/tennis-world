@@ -24,6 +24,8 @@ import type {
 } from '@tennis/contracts';
 import { repositories, AuthRequiredError } from '@/lib/repositories';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
+import { getViewerAuthState } from '@/lib/session.server';
+import { navViewerFrom, type Viewer } from '@/components/layout/nav-items';
 
 // Court Detail page (`/courts/[slug]`) — the PRD's primary conversion surface and a
 // required Phase-1 screen (Decision #15). Built from docs/FEATURE_11_COURT_DETAIL_LAYOUT.md,
@@ -207,16 +209,27 @@ export default async function CourtDetailPage({
   // locked branch's `CourtDetailUnlockCard` unlocks THIS court's specific map rather
   // than opening the generic paywall modal. `listEditions()` is viewer-aware, so
   // `owned`/`purchasable`/`price` already reflect this request's real viewer.
-  let edition: EditionDTO | undefined;
+  //
+  // TASK_89 carry-over (TASK_88 review): every country backfills an edition
+  // (CLAUDE.md §13), so a missing match is normally a data-integrity fault — but
+  // `listEditions()` itself can also fail transiently (network/5xx), and this page is
+  // PUBLIC: neither case may crash it. Both degrade to `null` here, and the locked
+  // branch below falls back to the generic `PaywallTrigger` unlock control instead of
+  // `CourtDetailUnlockCard` when that happens.
+  let edition: EditionDTO | null = null;
   if (locked) {
-    const editionsResponse = await protectedRepos.courts.listEditions();
-    edition = editionsResponse.editions.find((e) => e.slug === court.editionSlug);
-    if (!edition) {
-      // Every country backfills an edition (CLAUDE.md §13) — a court with no matching
-      // edition row is a data-integrity fault, not a reachable "locked, no map" state.
-      throw new Error(`No edition found for court ${court.slug} (editionSlug: ${court.editionSlug})`);
+    try {
+      const editionsResponse = await protectedRepos.courts.listEditions();
+      edition = editionsResponse.editions.find((e) => e.slug === court.editionSlug) ?? null;
+    } catch {
+      edition = null;
     }
   }
+
+  // Nav viewer state (TASK_89) — a separate `/v1/me` read (cached per-request, same
+  // call `app/page.tsx`/`app/courts/page.tsx` make), independent of the signed-in
+  // collections/save block above, which degrades on its own for THAT data only.
+  const { isMember } = await getViewerAuthState();
 
   const shared = {
     court,
@@ -228,9 +241,10 @@ export default async function CourtDetailPage({
     memberCollectionIds,
     initialSaved,
     signedIn,
+    viewer: navViewerFrom({ signedIn, isMember }),
   };
 
-  return locked ? renderLocked({ ...shared, edition: edition as EditionDTO }) : renderUnlocked(shared);
+  return locked ? renderLocked({ ...shared, edition }) : renderUnlocked(shared);
 }
 
 interface RenderProps {
@@ -243,11 +257,13 @@ interface RenderProps {
   memberCollectionIds: string[];
   initialSaved: boolean;
   signedIn: boolean;
+  viewer: Viewer;
 }
 
 interface LockedRenderProps extends RenderProps {
-  /** The edition this court belongs to — always resolved for the locked branch. */
-  edition: EditionDTO;
+  /** The edition this court belongs to — `null` when it couldn't be resolved
+   *  (TASK_89: degrade to the generic unlock trigger rather than crash). */
+  edition: EditionDTO | null;
 }
 
 function PinGlyph() {
@@ -280,14 +296,15 @@ function renderUnlocked({
   memberCollectionIds,
   initialSaved,
   signedIn,
+  viewer,
 }: RenderProps) {
   return (
     // `overHero` — the mobile hero is a FULL-BLEED image, so the header sits transparently
     // over it (the same treatment Home uses) rather than as a solid bar with a content
     // offset. At md+ `CourtDetailShell` adds back the nav-offset padding itself (TASK_59
-    // — the desktop gallery isn't full-bleed under the header any more). `signedIn` also
-    // points the Profile nav item at /profile vs /signin.
-    <AppShell overHero signedIn={signedIn}>
+    // — the desktop gallery isn't full-bleed under the header any more). `viewer` (TASK_89)
+    // picks the right nav item set/active state for this visitor.
+    <AppShell overHero viewer={viewer}>
       <CourtDetailShell
         images={court.images}
         heroImageUrl={court.heroImageUrl}
@@ -302,13 +319,12 @@ function renderUnlocked({
         directionsUrl={exactLocation?.directionsUrl ?? null}
         backControl={
           // The mobile pill overlay (CLAUDE.md §5), `md:hidden` — desktop gets
-          // `desktopBackControl` below instead. NOTE: this app has no standalone
-          // `/courts` index route — courts are browsed via the `/map` explorer (list +
-          // map), which is the real "all courts" surface, so that's the fallback
+          // `desktopBackControl` below instead. TASK_89: the court-list surface moved
+          // from `/map` to `/courts` (its own index route now), so that's the fallback
           // destination. `verify:ux-pending-states` asserts this exact fallbackHref/label
           // pairing against this file.
           <BackButton
-            fallbackHref="/map"
+            fallbackHref="/courts"
             label="Courts"
             className="eyebrow inline-flex h-9 items-center gap-1.5 rounded-pill bg-ink/40 px-3.5 text-paper backdrop-blur-[8px] transition-colors hover:bg-ink/55 disabled:opacity-70 md:hidden"
           />
@@ -317,7 +333,7 @@ function renderUnlocked({
           // A SECOND BackButton instance (TASK_59 desktop spec) — same fallback, a
           // plain-text link above the grid instead of a pill over the photo.
           <BackButton
-            fallbackHref="/map"
+            fallbackHref="/courts"
             label="Back to Courts"
             className="eyebrow mb-[26px] hidden items-center gap-1.5 text-[13px] normal-case tracking-normal text-stone transition-colors hover:text-ink md:inline-flex"
           />
@@ -451,6 +467,7 @@ function renderLocked({
   memberCollectionIds,
   initialSaved,
   signedIn,
+  viewer,
   edition,
 }: LockedRenderProps) {
   // The DISPLAYED name. Everything that names this court on the locked page — the H1, the
@@ -469,7 +486,7 @@ function renderLocked({
 
   return (
     // `overHero` — the locked page gets the same full-bleed hero as the unlocked one.
-    <AppShell overHero signedIn={signedIn}>
+    <AppShell overHero viewer={viewer}>
       <CourtDetailShell
         locked
         images={court.images}
@@ -501,13 +518,12 @@ function renderLocked({
         }
         backControl={
           // The mobile pill overlay (CLAUDE.md §5), identical to the unlocked branch's,
-          // `md:hidden` — desktop gets `desktopBackControl` below instead. NOTE: this app
-          // has no standalone `/courts` index route — courts are browsed via the `/map`
-          // explorer (list + map), which is the real "all courts" surface, so that's the
-          // fallback destination. `verify:ux-pending-states` asserts this exact
-          // fallbackHref/label pairing against this file.
+          // `md:hidden` — desktop gets `desktopBackControl` below instead. TASK_89: the
+          // court-list surface moved from `/map` to `/courts` (its own index route now),
+          // so that's the fallback destination. `verify:ux-pending-states` asserts this
+          // exact fallbackHref/label pairing against this file.
           <BackButton
-            fallbackHref="/map"
+            fallbackHref="/courts"
             label="Courts"
             className="eyebrow inline-flex h-9 items-center gap-1.5 rounded-pill bg-ink/40 px-3.5 text-paper backdrop-blur-[8px] transition-colors hover:bg-ink/55 disabled:opacity-70 md:hidden"
           />
@@ -516,7 +532,7 @@ function renderLocked({
           // A SECOND BackButton instance (TASK_59 desktop spec), identical to the
           // unlocked branch's.
           <BackButton
-            fallbackHref="/map"
+            fallbackHref="/courts"
             label="Back to Courts"
             className="eyebrow mb-[26px] hidden items-center gap-1.5 text-[13px] normal-case tracking-normal text-stone transition-colors hover:text-ink md:inline-flex"
           />
@@ -561,7 +577,21 @@ function renderLocked({
           // the prototype actually draws it in: replacing the review card at the end of
           // the content / in the info panel. TASK_88: edition-aware — unlocks THIS
           // court's own map directly rather than opening the generic paywall modal.
-          <CourtDetailUnlockCard edition={edition} />
+          // TASK_89 carry-over: `edition` is `null` when it couldn't be resolved (a
+          // transient `listEditions()` failure, or — in principle — a data-integrity
+          // gap) — fall back to the generic paywall trigger rather than crash, still
+          // pointed at this court's own edition via `highlightSlug`.
+          edition ? (
+            <CourtDetailUnlockCard edition={edition} />
+          ) : (
+            <PaywallTrigger
+              source="court-detail-locked-footer"
+              highlightSlug={court.editionSlug}
+              className="btn btn-primary w-full justify-center gap-2"
+            >
+              Unlock to get directions
+            </PaywallTrigger>
+          )
         }
       >
         {/* Location, locked: the blurred APPROXIMATE map behind the lock overlay,

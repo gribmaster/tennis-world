@@ -10,9 +10,9 @@ import { NavigationPendingProvider } from '@/components/navigation';
 // The auth pages don't use `AppShell` (no Footer here), so this is the one place that
 // mounts `NavigationPendingProvider` for them (CLAUDE.md §4 — exactly one provider per
 // page). Desktop (md+) gets the same floating pill nav every other screen uses
-// (`AppHeader`, Profile lit via `nav-items.ts`'s extra prefixes); mobile keeps the
-// standalone `AuthTopBar` instead — a `hidden md:block` wrapper around `AppHeader`
-// also hides its `fixed` pill, so the two never double up.
+// (`AppHeader`, guest's "Log in" item lit via `nav-items.ts`'s extra prefixes); mobile
+// keeps the standalone `AuthTopBar` instead — a `hidden md:block` wrapper around
+// `AppHeader` also hides its `fixed` pill, so the two never double up.
 //
 // SERVER component, presentational only — it owns layout/chrome and renders the form
 // island (a client component) as `children`.
@@ -27,7 +27,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
     <NavigationPendingProvider>
       <div className="flex min-h-dvh flex-col">
         <div className="hidden md:block">
-          <AppHeader signedIn={false} />
+          <AppHeader viewer="guest" />
         </div>
         <div className="md:hidden">
           <AuthTopBar />

@@ -48,7 +48,7 @@ export function SavedWishlistMap({ courts }: SavedWishlistMapProps) {
       <SavedEmptyState
         title="Nothing to map yet."
         description="Save courts and we'll plot them here — the start of your next trip."
-        cta={{ href: '/map', label: 'Explore the map' }}
+        cta={{ href: '/courts', label: 'Explore the map' }}
       />
     );
   }

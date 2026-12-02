@@ -64,7 +64,14 @@ process.env.NEXT_PUBLIC_API_BASE_URL =
 
 // A real, seeded, PUBLISHED court (the same fixture the API parity + exact-location
 // harnesses use). Its slug is what we ask the endpoint to unlock.
-const REAL_SLUG = 'grand-hotel-tremezzo';
+//
+// TASK_89 carry-over (TASK_88 review): `grand-hotel-tremezzo` is `isLocked: false` in
+// the seeded mock data, which makes the FREE_BEARER (403→null) check below vacuous — a
+// free/non-entitled user can open an unlocked court too, independent of entitlement.
+// The API-side `verify-exact-location.ts` was fixed in TASK_86 by switching to the
+// locked `hotel-punta-tragara` (also used as the "locked" fixture by
+// `verify-court-geo-redaction.ts`); mirrored here.
+const REAL_SLUG = 'hotel-punta-tragara';
 const UNKNOWN_SLUG = 'not-a-real-court-f64';
 
 const API_BASE =

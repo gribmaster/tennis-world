@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { AppHeader } from './AppHeader';
 import { Footer } from './Footer';
+import type { Viewer } from './nav-items';
 import { NavigationPendingProvider } from '@/components/navigation';
 
 // AppShell — the shared page chrome: the floating AppHeader pill nav (TASK_55), the
@@ -19,14 +20,15 @@ export interface AppShellProps {
   /** Page renders a full-bleed hero behind the floating pill nav. */
   overHero?: boolean;
   /**
-   * Whether the visitor has an active session (Feature 57) — forwarded to AppHeader to
-   * point the Profile item at /profile vs /signin. Defaults to false; the private
-   * Profile/Saved pages pass true (they only render when authenticated).
+   * Guest / free / member (TASK_89) — forwarded to AppHeader, which picks the nav
+   * item set and each item's active state from it. Defaults to `'guest'`; pages
+   * derive the real value via `navViewerFrom()` or, for a private page, from the
+   * user it already loaded.
    */
-  signedIn?: boolean;
+  viewer?: Viewer;
 }
 
-export function AppShell({ children, overHero = false, signedIn = false }: AppShellProps) {
+export function AppShell({ children, overHero = false, viewer = 'guest' }: AppShellProps) {
   return (
     // NavigationPendingProvider mounts ONCE here so every PendingLink/PendingCardLink/
     // BackButton on the page (nav pill, cards, back buttons) shares the same single
@@ -35,7 +37,7 @@ export function AppShell({ children, overHero = false, signedIn = false }: AppSh
     // one piece of shared state this feature introduces.
     <NavigationPendingProvider>
       <div className="flex min-h-dvh flex-col">
-        <AppHeader signedIn={signedIn} />
+        <AppHeader viewer={viewer} />
         <main className={['flex-1', overHero ? '' : 'pt-[var(--nav-offset)]'].filter(Boolean).join(' ')}>
           {children}
           <Footer />

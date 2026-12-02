@@ -219,8 +219,9 @@ export function toCourtQuery(state: CourtFilterState): {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// State ⇄ URL (Task 54) — lets a filter chosen on Home hand off to /map already
-// applied, instead of narrowing Home's own (much shorter) in-memory list.
+// State ⇄ URL (Task 54) — lets a filter chosen on Home hand off to `/courts` already
+// applied (moved from `/map` in TASK_89), instead of narrowing Home's own (much
+// shorter) in-memory list.
 //
 // NOT `toCourtQuery`: that function's shape is dictated by `GET /v1/courts`'s
 // SINGLE-VALUE-per-dimension limitation (see its own comment above). This mapping
@@ -232,7 +233,7 @@ export function toCourtQuery(state: CourtFilterState): {
 /** One raw query value, in whatever shape Next's `searchParams` hands it back. */
 type RawSearchParamValue = string | string[] | undefined;
 
-/** Serialize a filter selection into `/map` query params (comma-joined per dimension). */
+/** Serialize a filter selection into `/courts` query params (comma-joined per dimension). */
 export function filterStateToSearchParams(state: CourtFilterState): URLSearchParams {
   const params = new URLSearchParams();
   for (const key of DIMENSION_KEYS) {
@@ -244,10 +245,10 @@ export function filterStateToSearchParams(state: CourtFilterState): URLSearchPar
   return params;
 }
 
-/** `filterStateToSearchParams`, joined into a ready `/map` (or `/map?...`) href. */
+/** `filterStateToSearchParams`, joined into a ready `/courts` (or `/courts?...`) href. */
 export function filterStateToMapHref(state: CourtFilterState): string {
   const qs = filterStateToSearchParams(state).toString();
-  return qs ? `/map?${qs}` : '/map';
+  return qs ? `/courts?${qs}` : '/courts';
 }
 
 const VALID_TAGS = new Set<string>(COURT_TAGS);
@@ -268,10 +269,10 @@ function splitValues(raw: RawSearchParamValue): string[] {
 }
 
 /**
- * Parse `/map`'s raw `searchParams` object back into a full `CourtFilterState`.
+ * Parse `/courts`'s raw `searchParams` object back into a full `CourtFilterState`.
  * UNTRUSTED URL INPUT: every chip value is checked against its real contract enum;
  * anything unrecognized is silently DROPPED, never coerced or thrown on — the same
- * philosophy `map/page.tsx` already documents for a non-string `q`.
+ * philosophy `app/courts/page.tsx` already documents for a non-string `q`.
  */
 export function parseCourtFilterSearchParams(
   raw: Record<string, RawSearchParamValue>,

@@ -22,13 +22,16 @@ import {
   type MapMarker,
   type MapMarkerState,
 } from './map-markers';
+import { computeCourtCounters } from './court-counters';
 
-// MapExplorer — the ONE `'use client'` boundary on the Courts screen (`/map`).
+// MapExplorer — the ONE `'use client'` boundary on the Courts screen (`/courts`,
+// moved from `/map` in TASK_89).
 //
 // TASK_57 (v3): the screen stopped being "full-height map + list panel" and became a
 // CARD SCREEN with a small map attached — heading + search, a grid of the shared
 // `CourtCard` (TASK_56) as the main content, a small map PREVIEW panel that opens a
-// full-size modal on click, and a status line. See docs/TASK_57_V3_COURTS_SCREEN.md.
+// full-size modal on click, and an open/locked counters line (TASK_89, replacing the
+// old viewer-status pill/card). See docs/TASK_57_V3_COURTS_SCREEN.md.
 //
 // It holds the interactive state (a single `CourtFilterState`, the sheet's open/closed
 // flag, and whether the expanded map modal is open) and derives the visible set in
@@ -62,35 +65,22 @@ export interface MapExplorerProps {
   pins: MapPinDTO[];
   /**
    * The filter state to START with (Task 54; previously `initialQuery`, `q`-only).
-   * Supplied by `app/map/page.tsx` from the URL — see `parseCourtFilterSearchParams`.
+   * Supplied by `app/courts/page.tsx` from the URL — see `parseCourtFilterSearchParams`.
    * SEED ONLY, NOT A CONTROLLED VALUE: this component stays the single owner of the
    * live filter state; reset clears back to EMPTY (not back to the seed).
    */
   initialFilters?: CourtFilterState;
   /**
-   * Whether this viewer owns at least one edition (TASK_88). Resolved server-side,
-   * once, in `app/map/page.tsx` — drives the status banner/heading link only; per-court
-   * masking now reads each court's own `viewerHasAccess` field directly.
+   * The `?edition=<slug>` filter (TASK_89), already validated against the real
+   * editions list by `app/courts/page.tsx` — `courts`/`pins` are already narrowed to
+   * it server-side. Only used here to render the "<name> Map ×" clear chip.
    */
-  isMember?: boolean;
+  activeEdition?: { slug: string; name: string } | null;
   /** Whether this viewer has an active session (TASK_57). Guests never get a map. */
   signedIn: boolean;
   /** Ids of the courts this viewer has already saved — seeds every card's save button. */
   savedCourtIds: string[];
 }
-
-type ViewerStatus = 'guest' | 'free' | 'entitled';
-
-function viewerStatus(signedIn: boolean, isMember: boolean): ViewerStatus {
-  if (!signedIn) return 'guest';
-  return isMember ? 'entitled' : 'free';
-}
-
-const STATUS_TEXT: Record<ViewerStatus, string> = {
-  guest: 'Sign in to save courts & view the map',
-  free: 'Free Access — Upgrade for every court',
-  entitled: 'Full Map Access — Unlocked',
-};
 
 function LockGlyph({ className }: { className?: string }) {
   return (
@@ -110,62 +100,17 @@ function LockGlyph({ className }: { className?: string }) {
   );
 }
 
-function CheckGlyph({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="m5 13 4 4L19 7" />
-    </svg>
-  );
-}
-
-/** The 18px ink circle holding the status glyph — shared by the card and the pill. */
-function StatusGlyphBadge({ status }: { status: ViewerStatus }) {
-  return (
-    <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-pill bg-ink text-bone">
-      {status === 'guest' ? (
-        <LockGlyph className="h-[9px] w-[9px]" />
-      ) : (
-        <CheckGlyph className="h-[10px] w-[10px]" />
-      )}
-    </span>
-  );
-}
-
-/** Desktop status card, directly under the map panel (same sticky wrapper). */
-function StatusCard({ status }: { status: ViewerStatus }) {
-  return (
-    <div className="mt-4 hidden items-center gap-2.5 rounded-[12px] bg-paper px-[18px] py-3.5 shadow-[0_2px_12px_rgba(15,15,15,0.06)] md:flex">
-      <StatusGlyphBadge status={status} />
-      <span className="text-[13px] font-medium text-ink">{STATUS_TEXT[status]}</span>
-    </div>
-  );
-}
-
-/** Mobile status pill — floats at the bottom of the card list while scrolling. */
-function StatusPill({ status }: { status: ViewerStatus }) {
-  return (
-    <div className="glass-surface sticky bottom-[18px] mx-4 mt-[22px] flex items-center justify-center gap-2 rounded-pill px-5 py-[13px] shadow-[0_16px_40px_rgba(15,15,15,0.18),0_2px_10px_rgba(15,15,15,0.08)] md:hidden">
-      <StatusGlyphBadge status={status} />
-      <span className="text-[12px] font-medium text-ink">{STATUS_TEXT[status]}</span>
-    </div>
-  );
-}
-
-/** The link line under the <h1> — content and destination depend on viewer status. */
-function HeadingLink({ status }: { status: ViewerStatus }) {
-  if (status === 'guest') {
+/**
+ * The link line under the <h1> (TASK_89): a guest always sees the sign-in prompt;
+ * otherwise "Unlock the map →" shows only while at least one locked court is in the
+ * current (filtered) view — the counters line above the grid already carries the
+ * "everything here is open" case, so this renders nothing then.
+ */
+function HeadingLink({ signedIn, hasLockedInView }: { signedIn: boolean; hasLockedInView: boolean }) {
+  if (!signedIn) {
     return (
       <PendingLink
-        href="/signin?redirectTo=/map"
+        href="/signin?redirectTo=/courts"
         className="mt-2 inline-flex items-center gap-1 text-[13px] text-ink underline md:text-[14px]"
       >
         <LockGlyph className="h-[10px] w-[10px] md:h-[11px] md:w-[11px]" />
@@ -173,24 +118,48 @@ function HeadingLink({ status }: { status: ViewerStatus }) {
       </PendingLink>
     );
   }
-  if (status === 'free') {
+  if (hasLockedInView) {
     return (
       <PaywallTrigger
         source="map-heading"
         className="mt-2 inline-flex items-center text-[13px] text-ink underline md:text-[14px]"
       >
-        Unlock full map access →
+        Unlock the map →
       </PaywallTrigger>
     );
   }
-  return <span className="mt-2 block text-[13px] text-stone md:text-[14px]">All courts unlocked</span>;
+  return null;
+}
+
+/** "<N> open · <M> locked" directly above the card grid (TASK_89) — hides the locked
+ *  half at 0, and the whole line once nothing is visible. */
+function CourtCounters({ open, locked }: { open: number; locked: number }) {
+  if (open + locked === 0) return null;
+  return (
+    <p className="mb-3 text-[12px] text-stone md:text-[13px]">
+      {open} open{locked > 0 ? ` · ${locked} locked` : ''}
+    </p>
+  );
+}
+
+/** The active `?edition=` filter's clear chip, above the counters (TASK_89). */
+function EditionFilterChip({ name }: { name: string }) {
+  return (
+    <PendingLink
+      href="/courts"
+      className="mb-2.5 inline-flex items-center gap-1.5 rounded-pill border border-hairline bg-paper px-3 py-1.5 text-[12px] text-ink"
+    >
+      {name} Map
+      <span aria-hidden>×</span>
+    </PendingLink>
+  );
 }
 
 export function MapExplorer({
   courts,
   pins,
   initialFilters,
-  isMember = false,
+  activeEdition = null,
   signedIn,
   savedCourtIds,
 }: MapExplorerProps) {
@@ -265,8 +234,12 @@ export function MapExplorer({
   // across renders so the effect only runs once per modal mount.
   const handleCloseMap = useCallback(() => setMapOpen(false), []);
 
-  const status = viewerStatus(signedIn, isMember);
   const count = visibleCourts.length;
+
+  // Open/locked counters (TASK_89) — computed from the currently VISIBLE (filtered)
+  // set, live as filters change, same source `MapCourtGrid` renders from. The pure
+  // computation lives in `court-counters.ts` (shared with the verify harness).
+  const counters = useMemo(() => computeCourtCounters(visibleCourts), [visibleCourts]);
 
   return (
     <>
@@ -286,9 +259,9 @@ export function MapExplorer({
           {/* Heading + link line (mobile: col 1, row 2; desktop: col 1, row 1, bottom-aligned) */}
           <div className="col-start-1 row-start-2 pt-[22px] md:row-start-1 md:self-end md:pt-0 md:mb-4">
             <h1 className="serif text-[30px] font-normal leading-[1.08] text-ink md:text-[44px] md:leading-[1.1]">
-              {status === 'guest' ? 'Sign in to view the map' : `${count} ${count === 1 ? 'Court' : 'Courts'}`}
+              {!signedIn ? 'Sign in to view the map' : `${count} ${count === 1 ? 'Court' : 'Courts'}`}
             </h1>
-            <HeadingLink status={status} />
+            <HeadingLink signedIn={signedIn} hasLockedInView={counters.locked > 0} />
           </div>
 
           {/* Map slot (mobile: col 2, same row as heading; desktop: col 2, row 2, sticky) */}
@@ -299,11 +272,12 @@ export function MapExplorer({
               onOpen={() => setMapOpen(true)}
               className="h-[140px] w-[148px] shadow-[0_2px_14px_rgba(15,15,15,0.12)] md:h-[460px] md:w-[380px] md:shadow-[0_4px_20px_rgba(15,15,15,0.12)]"
             />
-            <StatusCard status={status} />
           </div>
 
-          {/* Card list + mobile status pill (mobile: spans both cols; desktop: col 1, row 2) */}
+          {/* Card list (mobile: spans both cols; desktop: col 1, row 2) */}
           <div className="col-span-2 row-start-3 pt-[22px] md:col-span-1 md:col-start-1 md:row-start-2 md:pt-0">
+            {activeEdition ? <EditionFilterChip name={activeEdition.name} /> : null}
+            <CourtCounters open={counters.open} locked={counters.locked} />
             <MapCourtGrid
               courts={visibleCourts}
               filters={filters}
@@ -313,7 +287,6 @@ export function MapExplorer({
               savedIds={savedIds}
               onSavedChange={handleSavedChange}
             />
-            <StatusPill status={status} />
           </div>
         </div>
       </PageContainer>

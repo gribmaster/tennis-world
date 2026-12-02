@@ -16,8 +16,15 @@
 export { PaywallCheckoutButton } from './PaywallCheckoutButton';
 export type { PaywallCheckoutButtonProps } from './PaywallCheckoutButton';
 
-export { EditionPurchaseList, resolveEditionRowState, shouldShowBundleRow } from './EditionPurchaseList';
-export type { EditionPurchaseListProps, EditionRowState } from './EditionPurchaseList';
+export { EditionPurchaseList } from './EditionPurchaseList';
+export type { EditionPurchaseListProps } from './EditionPurchaseList';
+
+// Exported from the plain (non-`'use client'`) module directly — TASK_89: a Server
+// Component (`app/map/page.tsx`) needs to call these, and re-exporting a `'use
+// client'` file's bindings does not lift the RSC client-reference boundary; importing
+// from their own original, directive-free module does. See `edition-row-state.ts`.
+export { resolveEditionRowState, shouldShowBundleRow } from './edition-row-state';
+export type { EditionRowState } from './edition-row-state';
 
 export { BillingReturn } from './BillingReturn';
 export type { BillingReturnProps } from './BillingReturn';

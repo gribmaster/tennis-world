@@ -90,7 +90,11 @@ pnpm verify:stripe-e2e     # optional, real Stripe test mode (opt-in)
 `verify:web-billing`, `verify:web-editions` (TASK_88 — per-court `viewerHasAccess`
 masking, `EditionPurchaseList`/checkout-error pure logic, `BillingReturn`'s `?edition=`
 ownership check, and the repo-wide guard against the removed plan/portal identifiers),
-`verify:web-profile`, `verify:ux-pending-states`, `verify:map-autofocus`.
+`verify:web-profile`, `verify:ux-pending-states`, `verify:map-autofocus`,
+`verify:web-nav-courts-map` (TASK_89 — `navItemsFor`/`isActiveRoute` per viewer, a
+repo-wide guard that every `<AppShell>` passes `viewer` not `signedIn`, the `/map`→
+`/courts` redirect builder, `/courts`'s open/locked counters, `?edition=` parsing, and
+`/map`'s owned/live/coming-soon editions-page ordering).
 
 `pnpm --filter @tennis/api …`: `verify:effective-entitlement`, `verify:exact-location`,
 `verify:billing-checkout`, `verify:billing-rate-limit`, `verify:stripe-webhook`,
@@ -332,10 +336,11 @@ after any change in this area.
   history for this tab (a `sessionStorage` counter keyed off `usePathname`); otherwise it
   navigates to the required explicit `fallbackHref`.
 - Current fallbacks — keep them:
-  - Court detail (`app/courts/[slug]/page.tsx`): `fallbackHref="/map"` (there is no
-    `/courts` list route). TASK_59 (v3) renders TWO `BackButton` instances here — the
-    mobile pill overlay, label `Courts`, `md:hidden`, and a desktop plain-text link above
-    the grid, label `Back to Courts`, `hidden md:inline-flex`. Same `fallbackHref` both.
+  - Court detail (`app/courts/[slug]/page.tsx`): `fallbackHref="/courts"` (TASK_89 — the
+    court-list screen moved from `/map` to its own `/courts` index route). TASK_59 (v3)
+    renders TWO `BackButton` instances here — the mobile pill overlay, label `Courts`,
+    `md:hidden`, and a desktop plain-text link above the grid, label `Back to Courts`,
+    `hidden md:inline-flex`. Same `fallbackHref` both.
   - Collection detail (`CollectionDetailHero`): `fallbackHref="/collections"`. TASK_60
     (v3) renders TWO `BackButton` instances here — the mobile pill overlay, label
     `Collections`, `md:hidden`, and a desktop plain-text link above the hero frame,
@@ -349,19 +354,29 @@ after any change in this area.
     renders TWO `BackButton` instances here — a mobile icon back inside the header row,
     `md:hidden`, and a desktop plain-text link above the heading, label `Back to Profile`,
     `hidden md:inline-flex`. Same `fallbackHref` both.
-- **MUST NOT** add a Back button to top-level navigation pages (`/`, `/map`,
-  `/collections`, `/profile` — the four `PRIMARY_NAV` routes — plus `/saved` and
-  `/journal`, which are still top-level even though they are not in the nav; see
+- **MUST NOT** add a Back button to top-level navigation pages (`/courts`, `/map`,
+  `/membership`, `/collections`, `/profile` — every route any `navItemsFor(viewer)` list
+  can show, TASK_89 — plus `/` (reachable by URL only, no nav item), `/saved` and
+  `/journal`, which are still top-level even though they are never in the nav; see
   `components/layout/nav-items.ts`). `/profile/settings` is NESTED, not top-level: it
   keeps its Back button, and `isActiveRoute`'s prefix match correctly lights the Profile
-  tab while it is open.
-- `nav-items.ts` is the single source for the nav: one `PRIMARY_NAV` of four items (Atlas
-  `/` · Courts `/map` · Collections `/collections` · Profile `/profile`), rendered by the
-  single floating pill (`AppHeader`) at every width — there is no separate mobile tab bar
-  or desktop-only list. Saved is not in the nav and lights the Profile item (as do
-  `/signin`, `/signup`, `/verify`); Courts also lights for `/courts/*`. Journal is not in
-  the nav either and stays reachable from the Footer. **MUST NOT** add a second nav or a
-  bottom tab bar — `AppShell` mounts the one pill.
+  item while it is open.
+- `nav-items.ts` is the single source for the nav (TASK_89): the item SET depends on the
+  viewer — `navItemsFor(viewer: 'guest' | 'free' | 'member')`, not one fixed list:
+  - **guest**: Courts `/courts` · Map `/map` · Membership `/membership` · Log in `/signin`
+  - **free** (signed in, owns no map): Courts · Map · Membership · Profile `/profile`
+  - **member** (owns ≥1 map): Courts · Map · Collections `/collections` · Profile
+  There is no Home/Atlas item — `/` stays reachable by URL only (the landing/post-sign-out
+  page). `AppShell`/`AppHeader` take `viewer`, not `signedIn`; every call site derives it
+  via `navViewerFrom({ signedIn, isMember })` (from `getViewerAuthState()`) or, for a
+  private page that already loaded the user, from that user's own
+  `ownsAllEditions`/`ownedEditionSlugs`. Rendered by the single floating pill (`AppHeader`)
+  at every width — there is no separate mobile tab bar or desktop-only list. Active-state
+  extras beyond an item's own route prefix: Membership also lights for `/billing/return`;
+  Collections also lights for `/saved/collections/*`; Profile also lights for `/saved`;
+  Log in also lights for `/signup`/`/verify`. Saved and Journal are never in any nav list
+  and stay reachable from Profile/the Footer. **MUST NOT** add a second nav or a bottom
+  tab bar — `AppShell` mounts the one pill.
 - Use App Router utilities only: `next/link`, `useRouter`/`router.push`/`router.back`,
   `usePathname` from `next/navigation`.
 - **MUST NOT** use `javascript:history.back()` or a bare `history.back()`, and **MUST NOT**
@@ -1043,8 +1058,8 @@ TASK_85/86/87/87B above are the API side; this is the web side, same deploy.
   is gone from the web** (every call site that threaded it as a prop/parameter dropped
   it); `getViewerAuthState()` (`lib/session.server.ts`) now returns `{ signedIn,
   isMember, ownedEditionSlugs, ownsAllEditions }` instead, used only for account-wide
-  UI (Home's membership section, the Courts screen's status banner, Profile), never
-  for per-court masking.
+  UI (the nav pill's viewer state, Home's unlock banner, Profile), never for per-court
+  masking.
 - **Checkout sends `{ edition }`** — `BillingRepository.createCheckout(edition: string)`
   (a slug, or `'all'` for the bundle), via `POST /v1/billing/checkout`. `ManageBillingButton`
   and `useBillingAction().openPortal` are deleted — there is no Customer Portal in a
@@ -1054,9 +1069,10 @@ TASK_85/86/87/87B above are the API side; this is the web side, same deploy.
   shared "pick a map to unlock" list — one row per edition (owned/purchasable/coming
   soon) plus the optional bundle row, each purchasable row's button starting checkout
   directly. Used by `PaywallModal` (replacing the old per-plan button loop) and by the
-  new public `/membership` page (`app/membership/page.tsx`, not in `nav-items.ts` —
-  reached via Footer, Profile, and a locked court's unlock card). `CourtDetailUnlockCard`
-  is edition-aware: it unlocks the specific court's own edition, not a generic modal.
+  public `/membership` page (`app/membership/page.tsx` — in `nav-items.ts` as the
+  guest/free "Membership" item since TASK_89; also reached via Footer, Profile, and a
+  locked court's unlock card). `CourtDetailUnlockCard` is edition-aware: it unlocks the
+  specific court's own edition, not a generic modal.
 - **`BillingPlanKey`/`BillingPlanSchema`/`BillingPlanDTO`, `CheckoutRequestSchema`/
   `CheckoutRequestDTO`, and `CustomerPortalSessionSchema`/`CustomerPortalSessionDTO`
   were removed from `@tennis/contracts`** (`packages/contracts/src/billing.ts`) — a
@@ -1067,3 +1083,17 @@ TASK_85/86/87/87B above are the API side; this is the web side, same deploy.
   ownership check, and a repo-wide guard that the removed identifiers/copy never
   reappear. Regression: `verify:web-billing`, `verify:web-profile`, `verify:api-parity`,
   `verify:ux-pending-states`.
+
+### Routes (TASK_89)
+
+- **`/courts`** — the court list + map explorer (`MapExplorer`), moved here from `/map`.
+  Free courts first (`sort=free_first`), an "`<N> open · <M> locked`" counters line
+  above the grid, and an optional `?edition=<slug>` filter (validated against
+  `listEditions()`; unknown → ignored) with a clearing "`<name> Map ×`" chip.
+- **`/map`** — the editions picker: every edition as a card (owned, then live &
+  locked, then coming soon, each by `sortOrder`), each with its own open/locked counts
+  and (when purchasable) its own "Unlock" button. `/map` with any query string
+  308-redirects to `/courts` with the same query (old links from before TASK_89 keep
+  working); a bare `/map` renders the picker.
+- **`/membership`** — the public "pick a map to unlock" list (`EditionPurchaseList`),
+  unchanged by TASK_89 beyond becoming the guest/free nav's "Membership" item.

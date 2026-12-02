@@ -1,24 +1,29 @@
-import type { CourtSummaryDTO } from '@tennis/contracts';
+import type { CourtSummaryDTO, EditionsResponseDTO } from '@tennis/contracts';
 import { AppShell } from '@/components/layout';
-import { HomeHero, HomeMembership } from '@/features/home';
+import { navViewerFrom } from '@/components/layout/nav-items';
+import { HomeHero, HomeUnlockBanner } from '@/features/home';
 import type { HomeHeroSlide } from '@/features/home';
 import { repositories } from '@/lib/repositories';
 import { getViewerAuthState } from '@/lib/session.server';
 
 // Home page ("Atlas", TASK_58) — the single data boundary for the Home screen.
 //
-// v3 shrinks Home to exactly two sections: a hero court carousel and a membership
-// section (REDESIGN_V3_PLAN.md decision 1). Everything v2 Home fetched beyond the
+// v3 shrinks Home to exactly two sections: a hero court carousel and a conversion
+// banner (REDESIGN_V3_PLAN.md decision 1). Everything v2 Home fetched beyond the
 // published court list — collections, articles, saved courts, saved collections — is
 // gone, and so is `getRepositoriesForRequest()`: the only protected read this screen
-// needs is folded into `getViewerAuthState()` below (the same call `app/map/page.tsx`
-// already makes for its own header/entitlement state).
+// needs is folded into `getViewerAuthState()` below (the same call `app/courts/page.tsx`
+// already makes for its own nav/entitlement state).
 //
 // Reads, both public/degrading-safe on this public page:
 //   • repositories.courts.list()  → the full published set; the hero picks 4 slides
 //     from it below, server-side, so the client never receives the whole catalogue.
-//   • getViewerAuthState()        → `{ signedIn, isMember, ... }` — drives the header
-//     icon (via `AppShell`'s `signedIn`) and the membership section's copy/icon/CTA.
+//   • getViewerAuthState()        → `{ signedIn, isMember, ... }` — drives the nav pill
+//     (via `AppShell`'s `viewer`) and whether `HomeUnlockBanner` renders at all (TASK_89:
+//     a member gets no banner).
+//   • repositories.courts.listEditions() — ONLY when `!isMember`, and only for the
+//     banner's optional price line; a failed read degrades to `null` rather than ever
+//     breaking Home (TASK_89).
 //
 // NOT `overHero` anymore: v3's hero is a floating, INSET card (rounded corners, margin
 // on every side) rather than a full-bleed band sitting behind the header, so Home now
@@ -75,11 +80,21 @@ export default async function Home() {
 
   const slides = selectHeroSlides(courts);
 
+  // The unlock banner's price line only (TASK_89) — never blocks Home over it.
+  let editionsResponse: EditionsResponseDTO | null = null;
+  if (!isMember) {
+    try {
+      editionsResponse = await repositories.courts.listEditions();
+    } catch {
+      editionsResponse = null;
+    }
+  }
+
   return (
-    <AppShell signedIn={signedIn}>
+    <AppShell viewer={navViewerFrom({ signedIn, isMember })}>
       <div className="relative">
         <HomeHero slides={slides} />
-        <HomeMembership isMember={isMember} />
+        {!isMember ? <HomeUnlockBanner editionsResponse={editionsResponse} /> : null}
       </div>
     </AppShell>
   );

@@ -139,8 +139,8 @@ async function main(): Promise<void> {
   console.log("\nTASK_57: the Courts screen's guest sign-in link uses PendingLink");
   const mapExplorerSrc = readSrc('features/map/MapExplorer.tsx');
   expectTrue(
-    'MapExplorer renders the guest "Sign in to unlock the map" link via PendingLink to /signin?redirectTo=/map',
-    /<PendingLink\s+href="\/signin\?redirectTo=\/map"[\s\S]{0,200}Sign in to unlock the map/.test(
+    'MapExplorer renders the guest "Sign in to unlock the map" link via PendingLink to /signin?redirectTo=/courts (TASK_89: moved from /map)',
+    /<PendingLink\s+href="\/signin\?redirectTo=\/courts"[\s\S]{0,200}Sign in to unlock the map/.test(
       mapExplorerSrc,
     ),
   );
@@ -263,7 +263,7 @@ async function main(): Promise<void> {
   const profileSettingsPage = readSrc('app/profile/settings/page.tsx');
 
   for (const [label, src, expectedFallback] of [
-    ['Court detail page', courtDetailPage, '/map'],
+    ['Court detail page', courtDetailPage, '/courts'],
     ['Collection detail hero', collectionDetailHero, '/collections'],
     ['Article detail hero', articleHero, '/journal'],
     ['User wishlist-folder hero', userCollectionHero, '/saved'],

@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { AppShell } from '@/components/layout';
+import { navViewerFrom } from '@/components/layout/nav-items';
 import { AboutPage } from '@/features/static-pages';
-import { isSignedIn } from '@/lib/session.server';
+import { getViewerAuthState } from '@/lib/session.server';
 
 // About page (`/about`) — a static marketing screen (Feature 29). Resolves the
 // footer "Company → About" link.
@@ -20,9 +21,9 @@ export const metadata: Metadata = {
 };
 
 export default async function AboutRoute() {
-  const signedIn = await isSignedIn();
+  const { signedIn, isMember } = await getViewerAuthState();
   return (
-    <AppShell signedIn={signedIn}>
+    <AppShell viewer={navViewerFrom({ signedIn, isMember })}>
       <AboutPage />
     </AppShell>
   );

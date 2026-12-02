@@ -46,7 +46,7 @@ import { courtHasPublicGeo } from './map-markers';
 //     triggers it; it shows static reassurance copy instead, matching the prototype's own
 //     branch (line 913).
 //   • "More courts nearby" needs no new fetch — it's computed in memory from
-//     `visibleCourts` (already fetched by `/map`) via the same `haversineDistanceKm` the
+//     `visibleCourts` (already fetched by `/courts`) via the same `haversineDistanceKm` the
 //     nearest-court auto-focus feature already exports. Distances are labelled
 //     approximately ("~N km") since both ends carry the ±jitter offset on `approxLat`/
 //     `approxLng` — never presented as precise.
@@ -127,7 +127,7 @@ export interface MapCourtPreviewProps {
   /** The court whose preview is showing — MapExplorer sets/clears this on marker tap. */
   court: CourtSummaryDTO;
   /**
-   * The same filtered set `/map` already plots (`MapExplorer`'s `visibleCourts`) — used
+   * The same filtered set `/courts` already plots (`MapExplorer`'s `visibleCourts`) — used
    * ONLY to compute "More courts nearby" in memory (approx-distance sort). No new fetch.
    */
   visibleCourts: CourtSummaryDTO[];

@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import { AppShell } from '@/components/layout';
+import { navViewerFrom } from '@/components/layout/nav-items';
 import { SavedTabs, type TabId } from '@/features/saved';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
 import { loadOrSignIn } from '@/lib/auth-redirect';
+import { getViewerAuthState } from '@/lib/session.server';
 
 const VALID_TABS: ReadonlyArray<TabId> = ['courts', 'collections', 'wishlist'];
 
@@ -65,10 +67,14 @@ export default async function SavedPage({
     '/saved',
   );
 
+  // Nav viewer state (TASK_89) — a separate cached `/v1/me` read (this page is
+  // guaranteed signed-in past `loadOrSignIn` above, so only `isMember` is new).
+  const { isMember } = await getViewerAuthState();
+
   return (
-    // Saved is private — if it rendered, the visitor is signed in. Point the Profile nav
-    // item at /profile.
-    <AppShell signedIn>
+    // Saved is private — if it rendered, the visitor is signed in. `isMember` decides
+    // between the Profile and Collections nav items (TASK_89).
+    <AppShell viewer={navViewerFrom({ signedIn: true, isMember })}>
       <SavedTabs
         savedCourts={savedCourts}
         savedCollections={savedCollections}

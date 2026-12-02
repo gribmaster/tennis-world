@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AppShell } from '@/components/layout';
+import { navViewerFrom } from '@/components/layout/nav-items';
 import {
   CollectionsHero,
   FeaturedCollectionsStrip,
@@ -8,6 +9,7 @@ import {
 } from '@/features/collections';
 import { repositories, AuthRequiredError } from '@/lib/repositories';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
+import { getViewerAuthState } from '@/lib/session.server';
 
 // Collections page (`/collections`) — rebuilt to the v2 prototype in Feature 76
 // (`CollectionsScreen`, tennis_world_v2_standalone.html:1290–1377): a header, a featured
@@ -32,13 +34,15 @@ import { getRepositoriesForRequest } from '@/lib/repositories.server';
 //
 // A THIRD, PROTECTED read (Task 42) seeds each editorial collection card's save heart
 // with this visitor's real saved-collections set — the same degrade-on-`AuthRequiredError`
-// pattern `app/page.tsx` uses for saved courts. This replaces the old `isSignedIn()` call
-// (which only picked the header's user icon destination); `signedIn` now comes out of the
-// same protected read and serves both purposes.
+// pattern `app/page.tsx` uses for saved courts. `signedIn`/`isMember` (TASK_89, for the
+// nav pill) come from a SEPARATE `getViewerAuthState()` read, cached per-request — a
+// member who has no "Collections" nav item still reaches this page by URL (it stays
+// public), and a logged-out visitor's save-hearts read degrades independently of that.
 //
-// TOP-LEVEL NAV ROUTE (CLAUDE.md §5): `/collections` is in `nav-items.ts`, so it gets NO
-// Back button. It also becomes a bottom-tab destination in Feature 84, which is why the
-// screen opens with its own title header rather than assuming a parent to return to.
+// TOP-LEVEL NAV ROUTE (CLAUDE.md §5): `/collections` is in `nav-items.ts` for a MEMBER
+// viewer (hidden from the menu for guest/free, who still reach it by URL), so it gets NO
+// Back button. The screen opens with its own title header rather than assuming a parent
+// to return to.
 //
 // NOT `overHero` — the v2 header is a plain title row on the bone background, not a
 // full-bleed image hero, so the app header keeps its standard solid bar + 72px offset.
@@ -60,24 +64,22 @@ const FEATURED_MAX = 6;
 export default async function CollectionsPage() {
   const protectedRepos = await getRepositoriesForRequest();
 
-  const [collections, countries] = await Promise.all([
+  const [collections, countries, { signedIn, isMember }] = await Promise.all([
     repositories.collections.list(),
     repositories.countries.list(),
+    // Nav viewer state (TASK_89) — the same protected `/v1/me` read this page used to
+    // make only implicitly, via the saved-collections degrade below.
+    getViewerAuthState(),
   ]);
 
   // Protected read (Task 42) — degrades for a logged-out visitor on this public page,
   // exactly as `app/page.tsx` does for saved courts.
   let savedCollectionIds: string[] = [];
-  let signedIn = true;
   try {
     const saved = await protectedRepos.saved.getSavedEditorialCollections();
     savedCollectionIds = saved.map((c) => c.id);
   } catch (err) {
-    if (err instanceof AuthRequiredError) {
-      signedIn = false;
-    } else {
-      throw err;
-    }
+    if (!(err instanceof AuthRequiredError)) throw err;
   }
 
   const featured = collections.slice(0, FEATURED_MAX);
@@ -87,7 +89,7 @@ export default async function CollectionsPage() {
   const isEmpty = collections.length === 0 && countries.length === 0;
 
   return (
-    <AppShell signedIn={signedIn}>
+    <AppShell viewer={navViewerFrom({ signedIn, isMember })}>
       <div className="bg-bone pb-10 md:pb-20">
         <CollectionsHero />
 

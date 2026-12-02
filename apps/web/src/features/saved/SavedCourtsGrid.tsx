@@ -51,7 +51,7 @@ export function SavedCourtsGrid({
       <SavedEmptyState
         title="No saved courts yet."
         description="Save your favourites — they'll wait here for you."
-        cta={{ href: '/map', label: 'Explore the map' }}
+        cta={{ href: '/courts', label: 'Explore the map' }}
       />
     );
   }

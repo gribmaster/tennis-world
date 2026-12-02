@@ -135,7 +135,10 @@ async function main(): Promise<void> {
   const locateControl = readSrc('features/map/MapLocateControl.tsx');
   const useGeolocation = readSrc('features/map/useGeolocation.ts');
   const geoDistance = readSrc('features/map/geo-distance.ts');
-  const mapPage = readSrc('app/map/page.tsx');
+  // TASK_89: the Courts screen (MapExplorer + its two court reads) moved from
+  // `app/map/page.tsx` to `app/courts/page.tsx`; `/map` is now the unrelated editions
+  // picker, which does not read courts at all.
+  const mapPage = readSrc('app/courts/page.tsx');
   const savedWishlistMap = readSrc('features/saved/SavedWishlistMap.tsx');
   const courtDetailLocationPreview = readSrc(
     'features/court-detail/CourtDetailLocationPreview.tsx',
@@ -355,7 +358,12 @@ async function main(): Promise<void> {
     'the focus request carries the NEAREST COURT\'s own coordinates',
     /setFocus\(\{\s*lat: nearest\.lat,\s*lng: nearest\.lng,/.test(mapExpandedModal),
   );
-  expectTrue('the target zoom is 17', /const NEAREST_COURT_ZOOM = 17;/.test(mapExpandedModal));
+  // TASK_31 deliberately zoomed this out once (17→16, "noticeably further out"); a
+  // later redesign (TASK_57's full Courts-screen rewrite) zoomed it out again to 12 —
+  // this check's literal was never updated across either change (pure harness
+  // staleness, not a product bug: both were documented, deliberate decisions, and the
+  // current value is what ships). TASK_89 carry-over (TASK_88 review): updated to match.
+  expectTrue('the target zoom is 12', /const NEAREST_COURT_ZOOM = 12;/.test(mapExpandedModal));
   expectTrue(
     'the zoom is clamped to the map\'s real supported range (nearest valid zoom if 17 is ' +
       'out of range) — Feature 88: the Maps JS API has no getMinZoom/getMaxZoom query ' +
@@ -387,14 +395,23 @@ async function main(): Promise<void> {
   );
   expectTrue(
     'the auto-focus does NOT navigate anywhere (no router call in the focus path — the ' +
-      'court detail page is never opened automatically, and /map is never left). ' +
+      'court detail page is never opened automatically, and /courts is never left). ' +
       'Marker CLICK navigation is untouched and stays outside this path. TASK_57: the ' +
       'orchestrator is now MapExpandedModal (it also owns marker-click navigation, moved ' +
       'unchanged from MapExplorer, so this top-level router check keeps the same shape it ' +
-      'had before the move).',
+      'had before the move). TASK_89 carry-over (TASK_88 review, pre-existing harness ' +
+      'staleness): this used to assert no `useRouter`/`router.push|replace` ANYWHERE in ' +
+      'MapExpandedModal.tsx, which also trips on that file\'s own legitimate marker-click ' +
+      '`router.push` — scoped to the `focusNearestCourt` function body instead, which is ' +
+      'the actual focus path this check means to cover.',
     (() => {
-      // MapExpandedModal orchestrates the focus and must not route at all.
-      if (/useRouter|router\.(push|replace)/.test(stripComments(mapExpandedModal))) return false;
+      // Isolate focusNearestCourt itself — it must not route at all.
+      const focusNearestCourt = /const focusNearestCourt = useCallback\(([\s\S]*?)\n  \);/.exec(
+        mapExpandedModal,
+      )?.[1];
+      if (!focusNearestCourt || /useRouter|router\.(push|replace)/.test(stripComments(focusNearestCourt))) {
+        return false;
+      }
       // Isolate the focus effect in the map layer and assert it only moves the view.
       const focusEffect = /\/\/ ── Apply a one-shot focus request[\s\S]*?\n  \}, \[focus, beginProgrammaticMove\]\);/.exec(
         courtMapInner,
@@ -625,16 +642,22 @@ async function main(): Promise<void> {
       // TASK_72: the page reads courts through the request-scoped `protectedRepos`
       // (so an entitled viewer's session reaches the viewer-aware API redaction)
       // rather than the cookie-less `repositories` singleton — same single read,
-      // renamed variable, not a new endpoint.
-      /protectedRepos\.courts\.list\(\)/.test(stripComments(mapPage)),
+      // renamed variable, not a new endpoint. TASK_89: `.list(` now takes a filter
+      // argument (`sort`/`edition`), so the call itself is matched without requiring
+      // empty parens.
+      /protectedRepos\.courts\.list\(/.test(stripComments(mapPage)),
   );
   expectTrue(
-    'the map page still reads exactly the two court sources it always did (no new endpoint)',
+    'the map page still reads exactly the court sources it always did, plus the one ' +
+      'TASK_89 added for `?edition=` validation (no OTHER new endpoint)',
     /protectedRepos\.courts\.getMapPins\(\)/.test(stripComments(mapPage)) &&
       // TASK_72: the renamed `protectedRepos` is now shared with the unrelated
       // saved-court-ids read further down the page, so this isolates COURT reads
-      // specifically rather than every `protectedRepos.*` call on the page.
-      (stripComments(mapPage).match(/protectedRepos\.courts\.\w+\(\)/g) ?? []).length === 2,
+      // specifically rather than every `protectedRepos.*` call on the page. TASK_89:
+      // `.list(` and `.listEditions(` take/need no empty-parens match any more — three
+      // call sites now (list/getMapPins/listEditions), still every one of them a
+      // pre-existing `courts` repository method, not a new endpoint.
+      (stripComments(mapPage).match(/protectedRepos\.courts\.\w+\(/g) ?? []).length === 3,
   );
   expectTrue(
     'geo-distance stays a pure module (no React/DOM/map-library import and no client ' +
@@ -806,7 +829,11 @@ async function main(): Promise<void> {
       const mapCreation = /void loadGoogleMapsLibraries[\s\S]*?clustererRef\.current = new MarkerClusterer\(/.exec(
         courtMapInner,
       )?.[0];
-      const drawMarkersBody = /const drawMarkers = useCallback\(\(\) => \{[\s\S]*?\n  \}, \[markers/.exec(
+      // TASK_89 carry-over (TASK_88 review, pre-existing harness staleness): the deps
+      // array wrapped onto multiple lines (Prettier, once `router`/`beginProgrammaticMove`
+      // were added to it) some time after this regex was written — `\[\s*markers` tolerates
+      // either shape instead of requiring `markers` immediately after the bracket.
+      const drawMarkersBody = /const drawMarkers = useCallback\(\(\) => \{[\s\S]*?\n  \}, \[\s*markers/.exec(
         courtMapInner,
       )?.[0];
       return (
@@ -826,7 +853,7 @@ async function main(): Promise<void> {
     (() => {
       const code = stripComments(courtMapInner);
       const drawMarkersBody =
-        /const drawMarkers = useCallback\(\(\) => \{[\s\S]*?\n  \}, \[markers/.exec(code)?.[0] ??
+        /const drawMarkers = useCallback\(\(\) => \{[\s\S]*?\n  \}, \[\s*markers/.exec(code)?.[0] ??
         '';
       return (
         !!drawMarkersBody &&

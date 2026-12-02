@@ -247,7 +247,7 @@ export function BillingReturn({ tryAgain, support }: BillingReturnProps = {}) {
         </div>
 
         <div>
-          <PendingLink href="/map" className="btn btn-primary mb-3 w-full justify-center md:mb-3.5">
+          <PendingLink href="/courts" className="btn btn-primary mb-3 w-full justify-center md:mb-3.5">
             Explore the courts
           </PendingLink>
           <div className="flex gap-2.5">

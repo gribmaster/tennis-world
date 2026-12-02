@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AppShell } from '@/components/layout';
+import { navViewerFrom } from '@/components/layout/nav-items';
 import { UserCollectionHero, UserCollectionCourtsGrid } from '@/features/user-collection-detail';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
 import { loadOrSignIn } from '@/lib/auth-redirect';
 import { AuthRequiredError } from '@/lib/repositories';
+import { getViewerAuthState } from '@/lib/session.server';
 
 // User wishlist-collection detail page (`/saved/collections/[slug]`) — a Phase-1
 // screen (Feature 33), ported from files/collection.html (singular). This is the
@@ -90,9 +92,13 @@ export default async function UserCollectionDetailPage({
   }
   const savedCourtIds = savedCourts.map((court) => court.id);
 
+  // Nav viewer state (TASK_89) — a separate cached `/v1/me` read (this page is
+  // guaranteed signed-in past `loadOrSignIn` above, so only `isMember` is new).
+  const { isMember } = await getViewerAuthState();
+
   return (
     // Private folder — if it rendered, the visitor is signed in.
-    <AppShell signedIn>
+    <AppShell viewer={navViewerFrom({ signedIn: true, isMember })}>
       <UserCollectionHero collection={collection} courtCount={collection.courts.length} />
       <UserCollectionCourtsGrid courts={collection.courts} savedCourtIds={savedCourtIds} />
     </AppShell>

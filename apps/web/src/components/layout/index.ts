@@ -12,5 +12,5 @@ export type { PageContainerProps } from './PageContainer';
 
 // Shared navigation config — exported so future screens can reference the same
 // destinations without re-declaring them.
-export { PRIMARY_NAV, isActiveRoute } from './nav-items';
-export type { NavItem } from './nav-items';
+export { navItemsFor, navViewerFrom, isActiveRoute } from './nav-items';
+export type { NavItem, Viewer } from './nav-items';
