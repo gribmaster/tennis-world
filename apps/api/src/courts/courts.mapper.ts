@@ -43,7 +43,10 @@ export const courtSummarySelect = {
   id: true,
   slug: true,
   name: true,
-  country: { select: { name: true } },
+  // TASK_85 — the court's country also carries its Edition's slug (always
+  // present: every Country belongs to exactly one Edition). Never selects
+  // `edition.stripePriceId`/anything else admin-only — just the public slug.
+  country: { select: { name: true, edition: { select: { slug: true } } } },
   region: { select: { name: true } },
   surface: true,
   setting: true,
@@ -86,6 +89,8 @@ export const mapPinSelect = {
   mapY: true,
   isFeatured: true,
   isLocked: true,
+  // TASK_85 — needed for `MapPinDTO.editionSlug`; no other country field.
+  country: { select: { edition: { select: { slug: true } } } },
 } satisfies Prisma.CourtSelect;
 
 // ── PRIVATE exact-location select (Feature 63 — the ONE select that reads coords) ─
@@ -144,6 +149,7 @@ export function toCourtSummaryDTO(
     isScenic: row.isScenic,
     isFeatured: row.isFeatured,
     isLocked: row.isLocked,
+    editionSlug: row.country.edition.slug,
     tags: orderCourtTags(row.tags),
     heroImageUrl: heroUrl(row.images),
     mapCoords: [row.mapX, row.mapY],
@@ -202,6 +208,7 @@ export function toCourtDTO(row: CourtDetailRow, viewerEntitled: boolean): CourtD
     isScenic: row.isScenic,
     isFeatured: row.isFeatured,
     isLocked: row.isLocked,
+    editionSlug: row.country.edition.slug,
     tags: orderCourtTags(row.tags),
     heroImageUrl: hero?.url ?? '',
     mapCoords: [row.mapX, row.mapY],
@@ -229,6 +236,7 @@ export function toMapPinDTO(row: MapPinRow): MapPinDTO {
     slug: row.slug,
     mapCoords: [row.mapX, row.mapY],
     state: pinState(row),
+    editionSlug: row.country.edition.slug,
   };
 }
 

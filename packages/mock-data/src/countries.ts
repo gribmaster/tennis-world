@@ -63,6 +63,34 @@ export function countryMetadata(name: string): CountryMetadata {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// TASK_85 — editions (regional maps). Mirrors
+// `apps/api/src/editions/edition-defaults.ts`'s continent → Edition mapping,
+// one level down (continent → edition SLUG, not id — the mock has no Edition
+// row to reference, only the public `editionSlug` the API also exposes).
+// There is no Middle East in the mock dataset (no country here is ever moved
+// out of Asia), so this map only needs the five `Continent` values.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const EDITION_SLUG_BY_CONTINENT: Record<Continent, string> = {
+  Europe: 'europe',
+  Asia: 'asia',
+  Americas: 'americas',
+  Africa: 'africa',
+  Oceania: 'oceania',
+};
+
+/** The Edition slug for a country's `continent` (TASK_85). */
+export function editionSlugForContinent(continent: Continent): string {
+  return EDITION_SLUG_BY_CONTINENT[continent];
+}
+
+/** The Edition slug for a court's `country` NAME — the convenience most call
+ *  sites (the mock repository) actually want. */
+export function editionSlugForCountry(countryName: string): string {
+  return editionSlugForContinent(countryMetadata(countryName).continent);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // THE COUNTRY AGGREGATE RULES (Feature 75) — stated ONCE, here.
 //
 // `GET /v1/countries` (apps/api/src/countries) and `MockCountryRepository`

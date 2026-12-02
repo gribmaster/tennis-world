@@ -87,6 +87,14 @@ enum Continent {
   Oceania
 }
 
+// TASK_85 — one-time-purchase regional map ("edition"). Every Country belongs to
+// exactly one Edition (not the same grouping as `Continent`: Middle East is its
+// own Edition, carved out of Asia). See CLAUDE.md §13 "Editions".
+enum EditionStatus {
+  coming_soon
+  live
+}
+
 enum EntitlementKind {
   lifetime_unlock
   subscription
@@ -116,6 +124,36 @@ model Country {
   continent Continent
   regions   Region[]
   courts    Court[]
+
+  // TASK_85 — every Country belongs to exactly one Edition. `onDelete: Restrict`
+  // because no endpoint ever deletes an Edition (CLAUDE.md §13) — a country must
+  // never be left without one.
+  editionId String
+  edition   Edition @relation(fields: [editionId], references: [id], onDelete: Restrict)
+
+  @@index([editionId])
+}
+
+// TASK_85 — a one-time-purchase regional map ("<name> Map" in the UI). See
+// CLAUDE.md §13 "Editions".
+model Edition {
+  // No DB-level default (client-generated cuid) — the migration's six seeded
+  // rows use FIXED ids instead (see CLAUDE.md §13); an admin-created edition
+  // gets a generated id.
+  id        String        @id @default(cuid())
+  slug      String        @unique
+  name      String
+  status    EditionStatus @default(coming_soon)
+  sortOrder Int           @default(0)
+  // Display price in minor units (cents); null until an admin sets it.
+  priceCents Int?
+  currency   String       @default("EUR")
+  // Server/admin only — NEVER in any public response.
+  stripePriceId String?
+  countries     Country[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Region {

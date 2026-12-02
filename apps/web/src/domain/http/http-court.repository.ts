@@ -73,7 +73,7 @@ export class HttpCourtRepository implements CourtRepository {
    */
   constructor(private readonly auth: HttpAuthOptions = {}) {}
 
-  /** GET /v1/courts?country=&region=&collection=&surface=&access=&indoorOutdoor=&scenic=&featured=&q=&limit= */
+  /** GET /v1/courts?country=&region=&collection=&surface=&access=&indoorOutdoor=&scenic=&featured=&q=&limit=&edition=&sort= */
   async list(filter: CourtFilter = {}): Promise<CourtSummaryDTO[]> {
     const query = buildQuery({
       country: filter.country,
@@ -86,6 +86,8 @@ export class HttpCourtRepository implements CourtRepository {
       featured: filter.featured,
       q: filter.q,
       limit: filter.limit,
+      edition: filter.edition,
+      sort: filter.sort,
     });
     return getJson<CourtSummaryDTO[]>(`/courts${query}`, this.auth);
   }

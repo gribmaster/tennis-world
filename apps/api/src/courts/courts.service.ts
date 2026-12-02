@@ -47,8 +47,16 @@ export class CourtsService {
     const where: Prisma.CourtWhereInput = { status: PUBLISHED };
 
     // Denormalized country/region are stored as FK names — filter by the related
-    // name so the wire param (a name string) maps straight through.
-    if (query.country) where.country = { name: query.country };
+    // name so the wire param (a name string) maps straight through. TASK_85:
+    // `edition` filters by the country's Edition slug; merged into the same
+    // `where.country` object as `country` (name) since both are conditions on
+    // the related Country row.
+    if (query.country || query.edition) {
+      where.country = {
+        ...(query.country ? { name: query.country } : {}),
+        ...(query.edition ? { edition: { slug: query.edition } } : {}),
+      };
+    }
     if (query.region) where.region = { name: query.region };
     if (query.surface) where.surface = query.surface;
     if (query.access) where.access = query.access;
@@ -90,10 +98,16 @@ export class CourtsService {
       ];
     }
 
+    // TASK_85 — `sort=free_first` orders unlocked courts before locked ones,
+    // `seedOrder` within each group. The default (no `sort`) stays exactly
+    // `seedOrder asc`, unchanged from before this feature.
+    const orderBy: Prisma.CourtOrderByWithRelationInput[] =
+      query.sort === 'free_first' ? [{ isLocked: 'asc' }, { seedOrder: 'asc' }] : [{ seedOrder: 'asc' }];
+
     const rows = await this.prisma.court.findMany({
       where,
       select: courtSummarySelect,
-      orderBy: { seedOrder: 'asc' },
+      orderBy,
       // `limit` is applied after filtering (Prisma `take` runs post-WHERE), which
       // matches the mock's `result.slice(0, limit)`.
       ...(query.limit !== undefined ? { take: query.limit } : {}),
@@ -121,11 +135,13 @@ export class CourtsService {
    * position has no meaning once the viewer can't see that court's geo anywhere
    * else either. Entitled viewers get every pin, unchanged.
    */
-  async getMapPins(viewerEntitled: boolean): Promise<MapPinDTO[]> {
+  async getMapPins(viewerEntitled: boolean, editionSlug?: string): Promise<MapPinDTO[]> {
     const rows = await this.prisma.court.findMany({
       where: {
         status: PUBLISHED,
         ...(viewerEntitled ? {} : { isLocked: false }),
+        // TASK_85 — unknown slug yields an empty list, not an error.
+        ...(editionSlug ? { country: { edition: { slug: editionSlug } } } : {}),
       },
       select: mapPinSelect,
       orderBy: { seedOrder: 'asc' },

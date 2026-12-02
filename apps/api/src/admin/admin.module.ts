@@ -13,6 +13,8 @@ import { AdminCourtImportService } from './courts/admin-court-import.service';
 import { AdminCourtImportRateLimitService } from './courts/admin-court-import-rate-limit.service';
 import { AdminGeoController } from './geo/admin-geo.controller';
 import { AdminGeoService } from './geo/admin-geo.service';
+import { AdminEditionsController } from './editions/admin-editions.controller';
+import { AdminEditionsService } from './editions/admin-editions.service';
 import { AdminImagesController } from './images/admin-images.controller';
 import { AdminImagesService } from './images/admin-images.service';
 import { AdminImageUploadRateLimitService } from './images/admin-image-upload-rate-limit.service';
@@ -59,6 +61,7 @@ export class AdminModule {
         AdminCourtsController,
         AdminGeoController,
         AdminImagesController,
+        AdminEditionsController,
       ],
       providers: [
         { provide: ADMIN_AUTH_CONFIG, useValue: adminAuthConfig },
@@ -74,6 +77,7 @@ export class AdminModule {
         AdminGeoService,
         AdminImagesService,
         AdminImageUploadRateLimitService,
+        AdminEditionsService,
       ],
     };
   }

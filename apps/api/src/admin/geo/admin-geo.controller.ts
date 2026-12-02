@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import type { AdminCountryCreatedDTO, AdminCountryDTO, AdminRegionCreatedDTO } from '@tennis/contracts';
 import { AdminOnly } from '../auth/admin-roles.guard';
 import type { RequestWithAdmin } from '../auth/admin-auth.types';
 import { AdminGeoService } from './admin-geo.service';
-import { CreateCountryRequestDTO, CreateRegionRequestDTO } from './admin-geo.dto';
+import { CreateCountryRequestDTO, CreateRegionRequestDTO, MoveCountryEditionRequestDTO } from './admin-geo.dto';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AdminGeoController (TASK_73, "What to build" §4):
@@ -37,5 +37,15 @@ export class AdminGeoController {
     @Req() req: Request & RequestWithAdmin,
   ): Promise<AdminRegionCreatedDTO> {
     return this.geo.createRegion(body, req.admin!.adminId);
+  }
+
+  @Patch('countries/:id/edition')
+  async moveCountryEdition(
+    @Param('id') id: string,
+    @Body() body: MoveCountryEditionRequestDTO,
+    @Req() req: Request & RequestWithAdmin,
+  ): Promise<{ ok: true }> {
+    await this.geo.moveCountryEdition(id, body, req.admin!.adminId);
+    return { ok: true };
   }
 }

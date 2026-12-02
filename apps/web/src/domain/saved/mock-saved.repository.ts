@@ -34,6 +34,7 @@ import {
   DEFAULT_SAVED_COLLECTION_SLUGS,
   DEFAULT_SAVED_COURT_SLUGS,
   DEFAULT_USER_COLLECTIONS,
+  editionSlugForCountry,
 } from '@tennis/mock-data';
 import type {
   CollectionDTO,
@@ -62,6 +63,8 @@ function toSummary(court: MockCourt): CourtSummaryDTO {
     isScenic: court.isScenic,
     isFeatured: court.isFeatured,
     isLocked: court.isLocked,
+    // TASK_85 — same derivation as the court repository's toSummary.
+    editionSlug: editionSlugForCountry(court.country),
     // Canonical order is already applied by the `COURTS` export (mock-data).
     tags: court.tags,
     heroImageUrl: court.heroImageUrl,

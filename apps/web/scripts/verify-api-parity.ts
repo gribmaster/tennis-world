@@ -387,7 +387,7 @@ async function compareCourts(): Promise<void> {
   if (apiDetail) {
     const detailKeys = Object.keys(apiDetail).sort();
     const expectedDetailKeys = [
-      'access', 'approxLat', 'approxLng', 'blurb', 'country', 'heroImageUrl', 'id',
+      'access', 'approxLat', 'approxLng', 'blurb', 'country', 'editionSlug', 'heroImageUrl', 'id',
       'images', 'indoorOutdoor', 'isFeatured', 'isLocked', 'isScenic', 'mapCoords',
       'name', 'region', 'setting', 'slug', 'status', 'surface', 'tags',
     ].sort();
@@ -411,13 +411,47 @@ async function compareCourts(): Promise<void> {
     );
   }
 
-  // Map pins carry ONLY the four MapPinDTO fields — nothing else.
+  // Map pins carry ONLY the five MapPinDTO fields — nothing else.
   const pinKeysOk = apiMap.every(
     (p) =>
       JSON.stringify(Object.keys(p as object).sort()) ===
-      JSON.stringify(['courtId', 'mapCoords', 'slug', 'state']),
+      JSON.stringify(['courtId', 'editionSlug', 'mapCoords', 'slug', 'state']),
   );
-  expectTrue('courts.getMapPins: pins have only courtId/slug/mapCoords/state', pinKeysOk);
+  expectTrue('courts.getMapPins: pins have only courtId/editionSlug/slug/mapCoords/state', pinKeysOk);
+
+  // ── TASK_85: edition=/sort=free_first parity + invariants ──────────────────────
+  expectEqual(
+    "courts.list({ edition: 'europe' })",
+    redactApproxForAnonymousList(await mockCourts.list({ edition: 'europe' })),
+    await httpCourts.list({ edition: 'europe' }),
+  );
+  expectEqual(
+    "courts.list({ edition: 'not-a-real-edition-slug' }) → []",
+    redactApproxForAnonymousList(await mockCourts.list({ edition: 'not-a-real-edition-slug' })),
+    await httpCourts.list({ edition: 'not-a-real-edition-slug' }),
+  );
+  expectEqual(
+    "courts.list({ sort: 'free_first' })",
+    redactApproxForAnonymousList(await mockCourts.list({ sort: 'free_first' })),
+    await httpCourts.list({ sort: 'free_first' }),
+  );
+
+  const freeFirstApi = await httpCourts.list({ sort: 'free_first' });
+  let freeFirstOrdered = true;
+  for (let i = 1; i < freeFirstApi.length; i++) {
+    if (Number(freeFirstApi[i - 1]!.isLocked) > Number(freeFirstApi[i]!.isLocked)) freeFirstOrdered = false;
+  }
+  expectTrue(
+    "courts.list({ sort: 'free_first' }): every unlocked court precedes every locked one",
+    freeFirstApi.length > 0 && freeFirstOrdered,
+  );
+
+  const editionSlugs = new Set(apiList.map((c) => (c as Record<string, unknown>).editionSlug));
+  expectTrue(
+    'courts.list: every item has a non-empty editionSlug',
+    apiList.length > 0 && [...editionSlugs].every((s) => typeof s === 'string' && s.length > 0),
+    `got: ${[...editionSlugs].join(', ')}`,
+  );
 }
 
 async function compareCollections(): Promise<void> {

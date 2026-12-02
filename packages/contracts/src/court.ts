@@ -42,6 +42,9 @@ export const CourtSummarySchema = z.object({
   isScenic: z.boolean(),
   isFeatured: z.boolean(),
   isLocked: z.boolean(),
+  /** The regional map ("edition") this court's country belongs to (TASK_85),
+   *  e.g. `'europe'`. Always present — every Country has exactly one Edition. */
+  editionSlug: z.string(),
   // Closed "Experience" vocabulary (see `CourtTag` in enums.ts). Lives on the
   // SUMMARY because cards and filter chips need it, not only the detail page;
   // `CourtSchema` inherits it. Always public, always present (possibly empty) —
@@ -76,6 +79,8 @@ export const MapPinSchema = z.object({
   slug: z.string(),
   mapCoords: MapCoordsSchema,
   state: z.enum(['open', 'locked', 'featured']),
+  /** Same TASK_85 edition slug as `CourtSummaryDTO.editionSlug`. */
+  editionSlug: z.string(),
 });
 export type MapPinDTO = z.infer<typeof MapPinSchema>;
 

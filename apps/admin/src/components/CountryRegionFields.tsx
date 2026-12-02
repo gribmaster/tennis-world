@@ -78,7 +78,12 @@ export function CountryRegionFields({ form, countries, onCountriesChanged }: Cou
         open={addCountryOpen}
         onClose={() => setAddCountryOpen(false)}
         onCreated={(country) => {
-          const updated = [...countries, { ...country, regions: [] }];
+          // TASK_85: this modal has no edition picker, so the created country
+          // always defaulted to its continent's edition — whose name equals
+          // the continent string by construction (see the migration's seeded
+          // Edition rows) — good enough for this list's local state without
+          // fetching the edition list just to resolve a name.
+          const updated = [...countries, { ...country, editionName: country.continent, regions: [] }];
           onCountriesChanged(updated, country.id);
           setAddCountryOpen(false);
         }}
@@ -109,7 +114,7 @@ function AddCountryModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreated: (country: { id: string; name: string; isoCode: string; continent: Continent }) => void;
+  onCreated: (country: { id: string; name: string; isoCode: string; continent: Continent; editionId: string }) => void;
 }) {
   const [form] = Form.useForm();
   const [submitting, setSubmitting] = useState(false);

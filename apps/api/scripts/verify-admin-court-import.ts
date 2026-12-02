@@ -32,6 +32,7 @@ import { hashAdminPassword } from '../src/admin/auth/admin-password.util';
 import { approxFromExact, mapCoordsFromSeed, slugify } from '../src/courts/court-derived-fields';
 import { SURFACES, ACCESS_TYPES, INDOOR_OUTDOOR } from '../src/admin/courts/admin-courts.dto';
 import { CONTINENTS } from '../src/admin/geo/admin-geo.dto';
+import { editionIdForContinent } from '../src/editions/edition-defaults';
 import { COURT_TAGS } from '../src/courts/court-tags';
 import { AdminCourtImportService } from '../src/admin/courts/admin-court-import.service';
 import type { PrismaService } from '../src/prisma/prisma.service';
@@ -172,7 +173,11 @@ async function freshSession(label: string): Promise<AdminSession> {
 }
 
 async function ensureFixtureCountry(iso: string, name: string): Promise<string> {
-  const country = await prisma.country.upsert({ where: { isoCode: iso }, create: { name, isoCode: iso, continent: 'Europe' }, update: {} });
+  const country = await prisma.country.upsert({
+    where: { isoCode: iso },
+    create: { name, isoCode: iso, continent: 'Europe', editionId: editionIdForContinent('Europe') },
+    update: {},
+  });
   return country.id;
 }
 

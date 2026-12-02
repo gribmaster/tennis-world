@@ -9,6 +9,7 @@ import type {
 } from '@tennis/contracts';
 import { PrismaService } from '../../prisma/prisma.service';
 import { approxFromExact, mapCoordsFromSeed } from '../../courts/court-derived-fields';
+import { editionIdForContinent } from '../../editions/edition-defaults';
 import { assertCourtLatLngNotZeroZero, resolveCourtSlug } from './admin-court-pure';
 import { validateAdminTags } from './admin-courts.dto';
 import { validateMapLinkUrl } from './admin-map-link.util';
@@ -612,7 +613,12 @@ export class AdminCourtImportService {
     }
     for (const [iso, planned] of plannedCountries) {
       const created = await tx.country.create({
-        data: { name: planned.name, isoCode: planned.isoCode, continent: planned.continent as never },
+        data: {
+          name: planned.name,
+          isoCode: planned.isoCode,
+          continent: planned.continent as never,
+          editionId: editionIdForContinent(planned.continent as never),
+        },
       });
       countryIdByIso.set(iso, created.id);
     }

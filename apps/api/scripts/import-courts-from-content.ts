@@ -61,6 +61,7 @@ import {
   slugify,
   URL_SAFE_SLUG_PATTERN,
 } from '../src/courts/court-derived-fields';
+import { editionIdForContinent } from '../src/editions/edition-defaults';
 
 // ── CLI flags ─────────────────────────────────────────────────────────────────
 
@@ -1581,9 +1582,12 @@ async function runReplace(plans: CourtPlan[]): Promise<void> {
           );
         }
         const data = { name, isoCode, continent: continent as never };
+        // `editionId` is set ONLY on create, from the continent default
+        // (TASK_85) — never on update, so re-running this importer never
+        // undoes an admin's manual edition move for an already-seeded country.
         await tx.country.upsert({
           where: { id: countryId(name) },
-          create: { id: countryId(name), ...data },
+          create: { id: countryId(name), ...data, editionId: editionIdForContinent(continent as never) },
           update: data,
         });
       }

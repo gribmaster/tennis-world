@@ -21,6 +21,9 @@ export {
   compareCountryNames,
   compareRepresentativeCourts,
   SEED_ORDER_BY_COURT_SLUG,
+  EDITION_SLUG_BY_CONTINENT,
+  editionSlugForContinent,
+  editionSlugForCountry,
   type CountryMetadata,
 } from './countries';
 export { ARTICLES } from './articles';

@@ -25,6 +25,10 @@ export type GroupSize = z.infer<typeof GroupSize>;
 export const Continent = z.enum(['Europe', 'Asia', 'Americas', 'Africa', 'Oceania']);
 export type Continent = z.infer<typeof Continent>;
 
+// TASK_85 — one-time-purchase regional map ("edition"). See CLAUDE.md §13.
+export const EditionStatus = z.enum(['coming_soon', 'live']);
+export type EditionStatus = z.infer<typeof EditionStatus>;
+
 export const CourtStatus = z.enum(['draft', 'published']);
 export type CourtStatus = z.infer<typeof CourtStatus>;
 

@@ -28,6 +28,7 @@ import {
   COURTS,
   countryMetadata,
 } from '@tennis/mock-data';
+import { editionIdForContinent } from '../src/editions/edition-defaults';
 
 const prisma = new PrismaClient();
 
@@ -91,9 +92,13 @@ async function seedCountries(): Promise<number> {
     // Keyed on `isoCode` (the unique business key) rather than the derived id: both
     // columns are independently unique, so an id-keyed upsert against a row written
     // with a different id would take the create branch and fail P2002 on `isoCode`.
+    //
+    // `editionId` is set ONLY on create, from the continent default (TASK_85) —
+    // never on update, so re-seeding never undoes an admin's manual
+    // `PATCH /v1/admin/countries/:id/edition` move.
     await prisma.country.upsert({
       where: { isoCode },
-      create: { id: countryId(name), ...data },
+      create: { id: countryId(name), ...data, editionId: editionIdForContinent(continent) },
       update: data,
     });
   }

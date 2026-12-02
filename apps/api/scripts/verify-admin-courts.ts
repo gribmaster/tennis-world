@@ -61,6 +61,7 @@ import { SupabaseImageStorageDriver } from '../src/admin/images/admin-image-stor
 import { AdminImagesService } from '../src/admin/images/admin-images.service';
 import { AdminLoginRateLimitService } from '../src/admin/auth/admin-login-rate-limit.service';
 import { loadTrustProxyHops } from '../src/auth/trust-proxy.config';
+import { editionIdForContinent } from '../src/editions/edition-defaults';
 
 const prisma = new PrismaClient();
 
@@ -269,7 +270,12 @@ async function createAndSignInUser(name: string): Promise<{ userId: string; toke
 async function ensureFixtureCountryRegion(): Promise<{ countryId: string; regionId: string }> {
   const country = await prisma.country.upsert({
     where: { isoCode: FIXTURE_COUNTRY_ISO },
-    create: { name: FIXTURE_COUNTRY_NAME, isoCode: FIXTURE_COUNTRY_ISO, continent: 'Europe' },
+    create: {
+      name: FIXTURE_COUNTRY_NAME,
+      isoCode: FIXTURE_COUNTRY_ISO,
+      continent: 'Europe',
+      editionId: editionIdForContinent('Europe'),
+    },
     update: {},
   });
   const existingRegion = await prisma.region.findFirst({
@@ -289,7 +295,12 @@ async function ensureFixtureCountryRegion(): Promise<{ countryId: string; region
 async function ensureSecondFixtureCountryRegion(): Promise<{ countryId: string; regionId: string }> {
   const country = await prisma.country.upsert({
     where: { isoCode: FIXTURE_COUNTRY2_ISO },
-    create: { name: FIXTURE_COUNTRY2_NAME, isoCode: FIXTURE_COUNTRY2_ISO, continent: 'Europe' },
+    create: {
+      name: FIXTURE_COUNTRY2_NAME,
+      isoCode: FIXTURE_COUNTRY2_ISO,
+      continent: 'Europe',
+      editionId: editionIdForContinent('Europe'),
+    },
     update: {},
   });
   const existingRegion = await prisma.region.findFirst({

@@ -33,6 +33,12 @@ export interface CourtFilter {
   q?: string;
   /** Cap on the number of results (e.g. Home's "featured, limit 6"). */
   limit?: number;
+  /** Edition SLUG (TASK_85) — restricts to courts whose country belongs to
+   *  that edition. An unknown slug yields an empty list. */
+  edition?: string;
+  /** TASK_85 — `free_first` orders free (unlocked) courts before locked ones.
+   *  Absent ⇒ the default authored/seed order. */
+  sort?: 'free_first';
 }
 
 /**

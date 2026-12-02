@@ -9,7 +9,7 @@
 // unit-testable (Phase 1 §1.2). The class is exported; wiring it into the app is
 // the factory's job (a later feature), not this file's.
 
-import { COLLECTION_COURTS, COURTS } from '@tennis/mock-data';
+import { COLLECTION_COURTS, COURTS, editionSlugForCountry } from '@tennis/mock-data';
 import type {
   CourtDTO,
   CourtSummaryDTO,
@@ -39,6 +39,9 @@ function toSummary(court: MockCourt): CourtSummaryDTO {
     isScenic: court.isScenic,
     isFeatured: court.isFeatured,
     isLocked: court.isLocked,
+    // TASK_85 — derived from the country's continent (see editionSlugForCountry);
+    // there is no Middle East in the mock dataset.
+    editionSlug: editionSlugForCountry(court.country),
     // Canonical order is already applied by the `COURTS` export (mock-data).
     tags: court.tags,
     heroImageUrl: court.heroImageUrl,
@@ -85,9 +88,18 @@ export class MockCourtRepository implements CourtRepository {
       if (filter.indoorOutdoor && court.indoorOutdoor !== filter.indoorOutdoor) return false;
       if (filter.scenic !== undefined && court.isScenic !== filter.scenic) return false;
       if (filter.featured !== undefined && court.isFeatured !== filter.featured) return false;
+      // TASK_85 — unknown slug yields an empty list, matching the API.
+      if (filter.edition && editionSlugForCountry(court.country) !== filter.edition) return false;
       if (q && !this.matchesQuery(court, q)) return false;
       return true;
     });
+
+    // TASK_85 — `sort: 'free_first'` moves unlocked courts before locked ones,
+    // stable within each group (mirrors the API's `isLocked asc, seedOrder asc`
+    // — this array is already in seedOrder, so a stable sort preserves it).
+    if (filter.sort === 'free_first') {
+      result = [...result].sort((a, b) => Number(a.isLocked) - Number(b.isLocked));
+    }
 
     if (filter.limit !== undefined) {
       result = result.slice(0, filter.limit);
@@ -126,6 +138,7 @@ export class MockCourtRepository implements CourtRepository {
       slug: court.slug,
       mapCoords: court.mapCoords,
       state: pinState(court),
+      editionSlug: editionSlugForCountry(court.country),
     }));
   }
 

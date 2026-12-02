@@ -102,7 +102,12 @@ bulk import endpoint: auth/CSRF, dry-run-is-default, happy path, all-or-nothing,
 idempotency, the advisory-lock concurrency proof, the full per-field validation matrix,
 body-size/rate limits, create-vs-import parity, and a drift check between the agent kit
 in `docs/court-import/` and the live DTO/contract; same skip policy, run with
-`COURT_IMAGE_STORAGE=local`).
+`COURT_IMAGE_STORAGE=local`), `verify:editions` (TASK_85, 49 checks — the migration's six
+seeded editions + the `Country.editionId` NOT NULL guarantee, auth/CSRF/role on the four
+new admin routes, edition create/list/patch incl. the live-needs-price 422 gate, the
+country-move route and its effect on `GET /v1/courts`' `editionSlug`/`edition=`, `sort=
+free_first`, the `stripePriceId` public-leak guard, and that country creation (admin geo +
+court import) defaults `editionId` from the continent; same skip policy).
 
 `pnpm --filter @tennis/admin …`: `verify:admin-ui` (TASK_74 + TASK_77 + TASK_78, 58 checks — the
 maps-link parser, the slug helper against the API's own `slugify`, the data-provider's
@@ -512,8 +517,8 @@ after any change in this area.
 ## 11. Admin API
 
 TASK_73 — `apps/api/src/admin` (`AdminModule`, sub-folders `auth/`, `courts/`, `geo/`,
-`images/`). A minimal admin surface for publishing/editing courts; the UI
-(`apps/admin`) is a separate task (TASK_74) and does not exist yet.
+`images/`, `editions/` (TASK_85)). A minimal admin surface for publishing/editing courts;
+the UI (`apps/admin`) is a separate task (TASK_74) and does not exist yet.
 
 - **A completely SEPARATE identity**, never the user `AuthGuard`/`AuthService`/session
   cookie. Admin rows live in `AdminUser` (`email`, `passwordHash`, `role`). The admin JWT
@@ -700,6 +705,23 @@ TASK_73 — `apps/api/src/admin` (`AdminModule`, sub-folders `auth/`, `courts/`,
 - `pnpm --filter @tennis/api verify:admin-court-import` is this surface's
   test coverage (run with `COURT_IMAGE_STORAGE=local`) — see §2.
 
+### Editions admin routes (TASK_85)
+
+`AdminEditionsController` (`admin/editions/`), same `@AdminOnly('admin')` + CSRF as every
+other admin mutation; `PATCH /v1/admin/countries/:id/edition` lives on the existing
+`AdminGeoController` instead (it mutates a `Country` row, not an `Edition`). See §13
+"Editions" for the full rules these implement.
+
+- `GET /v1/admin/editions` → every edition (`sortOrder, name` order) with its aggregate
+  counts, including `stripePriceId` (admin only — never on a public response).
+- `POST /v1/admin/editions` `{ slug, name }` → 201, a new `coming_soon` edition.
+- `PATCH /v1/admin/editions/:id` `{ name?, status?, sortOrder?, priceCents?, currency?,
+  stripePriceId? }` → 200. Empty body is 400. Going `live` (or editing an already-`live`
+  edition) with an empty price or `stripePriceId` is 422.
+- `PATCH /v1/admin/countries/:id/edition` `{ editionId }` → 200, moves a country (and so
+  every court under it) to a different edition.
+- `pnpm --filter @tennis/api verify:editions` is this surface's test coverage — see §2.
+
 ---
 
 ## 12. Admin app
@@ -747,3 +769,70 @@ with `apps/web` (public site) or the user auth system.
   imports the API's version relatively (harness-only) and asserts equality.
 - `pnpm --filter @tennis/admin verify:admin-ui` is this surface's test coverage
   (pure logic, no running API needed) — see §2.
+
+---
+
+## 13. Editions
+
+TASK_85 — first of a series replacing the subscription paywall with **one-time
+purchases of regional maps ("editions")**. This section covers the data model and the
+read/admin plumbing only; **no access rule and no billing changed here** (a later task
+wires entitlement/purchase to an edition).
+
+- **What it is**: Tennis Map sells **maps** — Europe, Asia, Middle East, Americas,
+  Africa, Oceania. Each is bought separately, one time. A court belongs to an edition
+  **through its country**; every `Country` has **exactly one** `Edition`
+  (`Country.editionId`, FK `onDelete: Restrict` — no endpoint ever deletes an Edition, so
+  a country can never be left without one). The grouping is its own admin-editable table,
+  not the `Continent` enum, because Middle East is carved out of Asia rather than being a
+  `Continent` value. In the UI an edition reads as "`<name>` Map" (e.g. "Europe Map"); in
+  code the word is **Edition** (`Region` is already the city/area model, `Map` is the
+  `/map` page).
+- **Fixed ids/slugs** (seeded by migration `20261202120000_add_editions`, never
+  re-derive): `edition_europe`/`europe`, `edition_asia`/`asia`,
+  `edition_middle_east`/`middle-east`, `edition_americas`/`americas`,
+  `edition_africa`/`africa`, `edition_oceania`/`oceania`. Only **Europe is `live`** at
+  launch (the rest `coming_soon`); every existing country was backfilled to the edition
+  matching its `continent` (Middle East starts with zero countries — an admin moves one in
+  later). Europe starts with `priceCents`/`stripePriceId` both `null` — "live but not
+  purchasable" until an admin sets a price; this specific initial state is the one case the
+  admin PATCH gate (below) exempts.
+- **The continent default, in exactly one place**:
+  `apps/api/src/editions/edition-defaults.ts` exports `EDITION_ID_BY_CONTINENT` +
+  `editionIdForContinent(continent)`. **Every code path that creates a `Country` row MUST
+  go through it** (or supply an explicit, validated `editionId`): admin geo "create
+  country" (`AdminGeoService.createCountry` — optional `editionId`, defaults from
+  `continent`, an unknown id is 400), the admin court-import service's country auto-create,
+  `scripts/import-courts-from-content.ts`, `prisma/seed.ts`, and the verify-script fixtures
+  that create a `Country` directly. On an **upsert** (seed, content importer), `editionId`
+  is set **only in the `create` branch**, never `update` — re-seeding must never silently
+  undo an admin's manual `PATCH /v1/admin/countries/:id/edition` move.
+- **Admin API** — see §11 "Editions admin routes" for the four routes. `stripePriceId` is
+  **server/admin only**, never on any public response (checked by `verify:editions` via a
+  recursive key scan of `/v1/courts`, `/v1/courts/map`, `/v1/countries`). The "live needs a
+  price and a Stripe price id" PATCH gate (422) fires only when a write actually touches
+  `status`/`priceCents`/`stripePriceId` — an unrelated-field PATCH on the still-priceless
+  live Europe row (the migration's own exempt state) is not blocked by it.
+  `AdminCountryDTO` carries `editionId`/`editionName`; the admin court list/detail DTOs
+  carry a read-only `edition: { id, slug, name }` derived from the court's country (no new
+  column on `Court`).
+- **Public court API** (additive — no access rule touched): `CourtSummaryDTO` and
+  `MapPinDTO` (so `CourtDTO`, which extends the summary, too) carry `editionSlug: string`,
+  always present. `GET /v1/courts` and `GET /v1/courts/map` both accept `edition=<slug>`
+  (an unknown slug ⇒ an empty list, not an error — same convention as every other filter
+  here) and `GET /v1/courts` additionally accepts `sort=free_first`
+  (`ORDER BY isLocked ASC, seedOrder ASC`); the default order (no `sort` param) stays
+  exactly `seedOrder ASC`, unchanged — the home hero depends on it.
+- **Mock/parity**: `packages/mock-data`'s `countries.ts` exports
+  `EDITION_SLUG_BY_CONTINENT`/`editionSlugForContinent`/`editionSlugForCountry` — the mock
+  mirror of `edition-defaults.ts`, one level down (slug, not id; there is no Middle East in
+  the mock dataset). The web `MockCourtRepository` (and the saved-domain mock's own court
+  projection) derive `editionSlug` from this at read time rather than authoring it per
+  court in `mock-data/src/courts.ts` (that file's `countries.ts` import would be circular
+  with `countries.ts`'s own `COURTS` import). `verify:api-parity` covers `edition=`/
+  `sort=free_first` equivalence and the widened `MapPinDTO`/`CourtDTO` key sets.
+- `pnpm --filter @tennis/api verify:editions` is this feature's primary test coverage
+  (migration result, admin CRUD + country-move, the public filters/sort, the
+  `stripePriceId` leak guard, country-create edition defaults) — see §2. Regression:
+  `verify:admin-courts`, `verify:admin-court-import`, `verify:api-parity`,
+  `verify:court-geo-redaction`, `verify:effective-entitlement`.

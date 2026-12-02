@@ -1,4 +1,4 @@
-import { IsIn, IsNumber, IsString, Length, Matches, Max, Min } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator';
 import type { Continent } from '@tennis/contracts';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -21,6 +21,18 @@ export class CreateCountryRequestDTO {
 
   @IsIn(CONTINENTS)
   continent!: Continent;
+
+  /** Optional — defaults to the continent's default Edition in the service
+   *  (TASK_85, `editionIdForContinent`) when omitted. An unknown id is 400. */
+  @IsOptional()
+  @IsString()
+  editionId?: string;
+}
+
+/** `PATCH /v1/admin/countries/:id/edition` body (TASK_85). */
+export class MoveCountryEditionRequestDTO {
+  @IsString()
+  editionId!: string;
 }
 
 export class CreateRegionRequestDTO {

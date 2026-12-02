@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AccessType, Continent, CourtStatus, CourtTag, IndoorOutdoor, Surface } from './enums';
+import { AdminEditionRefSchema } from './edition';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Admin API response DTOs (TASK_73) — SHAPES ONLY. These back `/v1/admin/*`
@@ -63,6 +64,8 @@ export const AdminCourtListItemSchema = z.object({
   isFeatured: z.boolean(),
   country: AdminRefSchema,
   region: AdminRefSchema,
+  /** Read-only, derived from the court's country (TASK_85) — no column on `Court`. */
+  edition: AdminEditionRefSchema,
   heroImageUrl: z.string().nullable(),
   imageCount: z.number().int(),
   /** ISO-8601. */
@@ -97,6 +100,8 @@ export const AdminCourtDetailSchema = z.object({
   regionId: z.string(),
   country: AdminRefSchema,
   region: AdminRefSchema,
+  /** Read-only, derived from the court's country (TASK_85) — no column on `Court`. */
+  edition: AdminEditionRefSchema,
   surface: Surface,
   setting: z.string(),
   access: AccessType,
@@ -136,6 +141,8 @@ export const AdminCountrySchema = z.object({
   name: z.string(),
   isoCode: z.string(),
   continent: Continent,
+  editionId: z.string(),
+  editionName: z.string(),
   regions: z.array(AdminRefSchema),
 });
 export type AdminCountryDTO = z.infer<typeof AdminCountrySchema>;
@@ -146,6 +153,7 @@ export const AdminCountryCreatedSchema = z.object({
   name: z.string(),
   isoCode: z.string(),
   continent: Continent,
+  editionId: z.string(),
 });
 export type AdminCountryCreatedDTO = z.infer<typeof AdminCountryCreatedSchema>;
 

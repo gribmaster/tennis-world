@@ -1,9 +1,10 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AdminCountryCreatedDTO, AdminCountryDTO, AdminRegionCreatedDTO } from '@tennis/contracts';
 import { PrismaService } from '../../prisma/prisma.service';
+import { editionIdForContinent } from '../../editions/edition-defaults';
 import { logAdminMutation } from '../admin-mutation-logger';
-import type { CreateCountryRequestDTO, CreateRegionRequestDTO } from './admin-geo.dto';
+import type { CreateCountryRequestDTO, CreateRegionRequestDTO, MoveCountryEditionRequestDTO } from './admin-geo.dto';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AdminGeoService (TASK_73, "What to build" §4) — countries + regions. ALL
@@ -23,6 +24,8 @@ export class AdminGeoService {
         name: true,
         isoCode: true,
         continent: true,
+        editionId: true,
+        edition: { select: { name: true } },
         regions: { select: { id: true, name: true } },
       },
     });
@@ -33,6 +36,8 @@ export class AdminGeoService {
         name: row.name,
         isoCode: row.isoCode,
         continent: row.continent,
+        editionId: row.editionId,
+        editionName: row.edition.name,
         regions: [...row.regions].sort((a, b) => a.name.localeCompare(b.name, 'en')),
       }))
       .sort((a, b) => a.name.localeCompare(b.name, 'en'));
@@ -49,24 +54,66 @@ export class AdminGeoService {
       throw new ConflictException(`Country name "${dto.name}" already exists.`);
     }
 
+    let editionId = dto.editionId;
+    if (editionId !== undefined) {
+      const edition = await this.prisma.edition.findUnique({ where: { id: editionId }, select: { id: true } });
+      if (!edition) {
+        throw new BadRequestException(`Unknown editionId "${editionId}".`);
+      }
+    } else {
+      editionId = editionIdForContinent(dto.continent);
+    }
+
     try {
       const created = await this.prisma.country.create({
-        data: { name: dto.name, isoCode, continent: dto.continent },
+        data: { name: dto.name, isoCode, continent: dto.continent, editionId },
       });
       logAdminMutation({
         adminId,
         action: 'country.create',
         targetType: 'Country',
         targetId: created.id,
-        changedFields: ['name', 'isoCode', 'continent'],
+        changedFields: ['name', 'isoCode', 'continent', 'editionId'],
       });
-      return { id: created.id, name: created.name, isoCode: created.isoCode, continent: created.continent };
+      return {
+        id: created.id,
+        name: created.name,
+        isoCode: created.isoCode,
+        continent: created.continent,
+        editionId: created.editionId,
+      };
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new ConflictException(`isoCode "${isoCode}" already exists.`);
       }
       throw err;
     }
+  }
+
+  /** `PATCH /v1/admin/countries/:id/edition` (TASK_85) — moves a country to a
+   *  different Edition. Moving a country changes which Edition its courts
+   *  belong to (`editionSlug` on the public court DTOs) — that is intended and
+   *  needs no extra guard (CLAUDE.md §13). */
+  async moveCountryEdition(countryId: string, dto: MoveCountryEditionRequestDTO, adminId: string): Promise<void> {
+    const [country, edition] = await Promise.all([
+      this.prisma.country.findUnique({ where: { id: countryId }, select: { id: true } }),
+      this.prisma.edition.findUnique({ where: { id: dto.editionId }, select: { id: true } }),
+    ]);
+    if (!country) {
+      throw new NotFoundException(`Country "${countryId}" not found.`);
+    }
+    if (!edition) {
+      throw new NotFoundException(`Edition "${dto.editionId}" not found.`);
+    }
+
+    await this.prisma.country.update({ where: { id: countryId }, data: { editionId: dto.editionId } });
+    logAdminMutation({
+      adminId,
+      action: 'country.moveEdition',
+      targetType: 'Country',
+      targetId: countryId,
+      changedFields: ['editionId'],
+    });
   }
 
   async createRegion(dto: CreateRegionRequestDTO, adminId: string): Promise<AdminRegionCreatedDTO> {

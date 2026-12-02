@@ -13,7 +13,7 @@ import { CurrentUser } from '../auth/auth.guard';
 import { OptionalAuthGuard } from '../auth/optional-auth.guard';
 import type { AuthContext } from '../auth/auth.types';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { parseCourtListQuery } from './courts.dto';
+import { parseCourtListQuery, parseMapEditionQuery } from './courts.dto';
 import { CourtsService } from './courts.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -66,12 +66,15 @@ export class CourtsController {
     return this.courts.list(parseCourtListQuery(query), await this.viewerEntitled(user));
   }
 
-  /** GET /v1/courts/map — declared before `:slug` so it is not swallowed by it. */
+  /** GET /v1/courts/map?edition= — declared before `:slug` so it is not swallowed by it. */
   @Get('map')
   @Header('Cache-Control', PRIVATE_NO_STORE)
   @Header('Vary', VARY_BY_VIEWER)
-  async getMapPins(@CurrentUser() user: AuthContext | undefined): Promise<MapPinDTO[]> {
-    return this.courts.getMapPins(await this.viewerEntitled(user));
+  async getMapPins(
+    @Query() query: Record<string, unknown>,
+    @CurrentUser() user: AuthContext | undefined,
+  ): Promise<MapPinDTO[]> {
+    return this.courts.getMapPins(await this.viewerEntitled(user), parseMapEditionQuery(query));
   }
 
   /** GET /v1/courts/:slug/related?limit=4 */

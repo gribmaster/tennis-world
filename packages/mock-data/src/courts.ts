@@ -25,7 +25,12 @@ import { IMG, U, placeholder } from './images';
 // need to exist and be geo-shaped in Phase 0; real coordinates are an editorial/
 // seed concern for later. They are deliberately distinct from `mapCoords`.
 
-type CourtSeed = Omit<CourtDTO, 'images' | 'heroImageUrl'> & {
+// `editionSlug` is EXCLUDED here and computed downstream (in the web
+// `MockCourtRepository`, via `editionSlugForContinent` + `countryMetadata`)
+// rather than authored per-court — it is fully derived from `country`, and
+// deriving it here would need `countries.ts`'s `countryMetadata`, which
+// already imports `COURTS` from this file (circular).
+type CourtSeed = Omit<CourtDTO, 'images' | 'heroImageUrl' | 'editionSlug'> & {
   heroImageUrl: string;
   images: CourtDTO['images'];
 };

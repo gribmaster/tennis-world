@@ -13,3 +13,4 @@ export * from './user';
 export * from './auth';
 export * from './billing';
 export * from './admin';
+export * from './edition';

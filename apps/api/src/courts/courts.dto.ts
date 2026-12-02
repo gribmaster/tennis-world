@@ -32,6 +32,11 @@ import { COURT_TAGS } from './court-tags';
 const SURFACES = ['Clay', 'Hard', 'Grass'] as const;
 const ACCESS_TYPES = ['Resort', 'Club', 'Academy', 'Private'] as const;
 const INDOOR_OUTDOOR = ['Indoor', 'Outdoor'] as const;
+// TASK_85 — the only non-default sort. `free_first`: ORDER BY isLocked ASC,
+// seedOrder ASC. The default (param absent) stays `seedOrder ASC` exactly as
+// today — the home hero depends on it (CLAUDE.md §13).
+const SORTS = ['free_first'] as const;
+export type CourtListSort = (typeof SORTS)[number];
 
 /** Parsed, validated court list filter — the API-side mirror of web `CourtFilter`. */
 export interface CourtListQuery {
@@ -54,6 +59,12 @@ export interface CourtListQuery {
   q?: string;
   /** Cap applied AFTER filtering (matches the mock's `slice(0, limit)`). */
   limit?: number;
+  /** Edition SLUG (TASK_85) — restricts to courts whose country belongs to that
+   *  edition. An unknown slug yields an empty list, not an error (CLAUDE.md §13). */
+  edition?: string;
+  /** TASK_85 — `free_first` orders free (unlocked) courts before locked ones,
+   *  `seedOrder` within each group. Absent ⇒ the default `seedOrder asc` order. */
+  sort?: CourtListSort;
 }
 
 /** Trim a raw query string; treat empty/whitespace-only as absent. */
@@ -141,6 +152,13 @@ function tagList(value: unknown): CourtTag[] | undefined {
   return tags;
 }
 
+/** `GET /v1/courts/map?edition=` — the one filter the map endpoint accepts
+ *  (TASK_85). A separate tiny parse rather than the full `parseCourtListQuery`
+ *  since the map endpoint has no other query params. */
+export function parseMapEditionQuery(raw: Record<string, unknown>): string | undefined {
+  return str(raw.edition);
+}
+
 /**
  * Build a validated `CourtListQuery` from the raw Express query object. Throws
  * `BadRequestException` (→ HTTP 400) on any malformed enum / boolean / limit.
@@ -162,5 +180,7 @@ export function parseCourtListQuery(raw: Record<string, unknown>): CourtListQuer
     tags: tagList(raw.tags),
     q: str(raw.q),
     limit: limit(raw.limit),
+    edition: str(raw.edition),
+    sort: enumValue<CourtListSort>(raw.sort, SORTS, 'sort'),
   };
 }
