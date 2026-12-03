@@ -125,6 +125,11 @@ export function CourtListPage() {
             render: (_, record) => `${record.country.name} · ${record.region.name}`,
           },
           {
+            title: 'Edition',
+            key: 'edition',
+            render: (_, record) => record.edition?.name ?? '—',
+          },
+          {
             title: 'Status',
             key: 'status',
             render: (_, record) => (

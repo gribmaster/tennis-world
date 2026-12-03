@@ -7,9 +7,9 @@ const { Header, Sider, Content } = Layout;
 
 /**
  * Minimal shell (TASK_74 §"Shell"): a top bar (app name, signed-in email,
- * Sign out) and a left menu with exactly one item, Courts. Deliberately not
- * `@refinedev/antd`'s full `<ThemedLayoutV2>` — this tool has one resource and
- * doesn't need a theme switcher, breadcrumbs, or a collapsible sider.
+ * Sign out) and a left menu (Courts, Maps — TASK_91). Deliberately not
+ * `@refinedev/antd`'s full `<ThemedLayoutV2>` — this tool doesn't need a
+ * theme switcher, breadcrumbs, or a collapsible sider.
  */
 export function AppLayout() {
   const { data: identity } = useGetIdentity<AdminDTO>();
@@ -41,8 +41,17 @@ export function AppLayout() {
           <Menu
             mode="inline"
             style={{ height: '100%' }}
-            selectedKeys={[location.pathname.startsWith('/courts') ? '/courts' : '']}
-            items={[{ key: '/courts', label: <Link to="/courts">Courts</Link> }]}
+            selectedKeys={[
+              location.pathname.startsWith('/editions')
+                ? '/editions'
+                : location.pathname.startsWith('/courts')
+                  ? '/courts'
+                  : '',
+            ]}
+            items={[
+              { key: '/courts', label: <Link to="/courts">Courts</Link> },
+              { key: '/editions', label: <Link to="/editions">Maps</Link> },
+            ]}
           />
         </Sider>
         <Content style={{ padding: 24 }}>

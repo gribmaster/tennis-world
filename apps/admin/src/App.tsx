@@ -11,6 +11,7 @@ import { LoginPage } from './pages/LoginPage';
 import { CourtListPage } from './pages/CourtListPage';
 import { CourtFormPage } from './pages/CourtFormPage';
 import { CourtImportPage } from './pages/CourtImportPage';
+import { EditionsPage } from './pages/EditionsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 export function App() {
@@ -45,6 +46,7 @@ export function App() {
                 <Route path="courts/create" element={<CourtFormPage />} />
                 <Route path="courts/import" element={<CourtImportPage />} />
                 <Route path="courts/:id/edit" element={<CourtFormPage />} />
+                <Route path="editions" element={<EditionsPage />} />
               </Route>
               <Route path="*" element={<NotFoundPage />} />
             </Routes>

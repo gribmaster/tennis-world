@@ -31,3 +31,11 @@ export interface CreateRegionInput {
 export function createRegion(input: CreateRegionInput): Promise<AdminRegionCreatedDTO> {
   return apiFetch<AdminRegionCreatedDTO>('/admin/regions', { method: 'POST', body: input });
 }
+
+/** Moves a country (and so every court under it) to a different edition (TASK_91). */
+export function moveCountryEdition(countryId: string, editionId: string): Promise<{ ok: true }> {
+  return apiFetch<{ ok: true }>(`/admin/countries/${countryId}/edition`, {
+    method: 'PATCH',
+    body: { editionId },
+  });
+}

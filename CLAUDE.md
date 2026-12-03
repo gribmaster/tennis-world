@@ -126,10 +126,11 @@ counts/previewImageUrl/bundle; the `Entitlement` CHECK + FK constraints; and the
 `DEV_FORCE_MEMBERSHIP` mapping via spawned child instances; same skip policy, run with
 `COURT_IMAGE_STORAGE=local`).
 
-`pnpm --filter @tennis/admin …`: `verify:admin-ui` (TASK_74 + TASK_77 + TASK_78, 58 checks — the
-maps-link parser, the slug helper against the API's own `slugify`, the data-provider's
-request mapping, the serial upload queue, a source scan for token
-persistence/`dangerouslySetInnerHTML`, an env-var name scan). Pure logic only — needs no
+`pnpm --filter @tennis/admin …`: `verify:admin-ui` (TASK_74 + TASK_77 + TASK_78 + TASK_80 +
+TASK_82 + TASK_91, 214 checks — the maps-link parser, the slug helper against the API's own
+`slugify`, the data-provider's request mapping, the serial upload queue, a source scan for
+token persistence/`dangerouslySetInnerHTML`/`window.confirm`/`window.alert`, an env-var name
+scan, the court-import flows, and the Maps page (§13 "Admin UI: Maps page")). Pure logic only — needs no
 running API.
 
 Most harnesses need a running API (and some a seeded DB); each script's header comment
@@ -759,8 +760,9 @@ other admin mutation; `PATCH /v1/admin/countries/:id/edition` lives on the exist
 TASK_74 — `apps/admin` (Vite + React 18 + `@refinedev/core`/`@refinedev/antd` +
 `@refinedev/react-router` + Ant Design 5). A thin internal client over exactly the
 `/v1/admin/*` endpoints in §11 — courts list/create/edit, countries/regions, photos,
-publish/unpublish. No Refine admin UI framework existed before this; do not confuse it
-with `apps/web` (public site) or the user auth system.
+publish/unpublish, and (TASK_91) maps/editions — see §13 "Admin UI: Maps page" for that
+page. No Refine admin UI framework existed before this; do not confuse it with
+`apps/web` (public site) or the user auth system.
 
 - **HTTP-only to `/v1/admin/*`** (`VITE_API_BASE_URL`) — **MUST NOT** add
   `@prisma/client`, a database connection string, or any import from `apps/api`/
@@ -1138,3 +1140,42 @@ TASK_85/86/87/87B above are the API side; this is the web side, same deploy.
   `PATCH /v1/me` profile-edit mutation, not this screen's composition). Regression:
   `verify:ux-pending-states`, `verify:web-nav-courts-map`, `verify:web-editions`,
   `verify:api-parity`.
+
+### Admin UI: Maps page (TASK_91)
+
+`apps/admin/src/pages/EditionsPage.tsx`, route `/editions`, menu item "Maps" in
+`AppLayout` next to Courts. Lets an operator manage the maps TASK_85/91 introduced,
+entirely over the existing `/v1/admin/editions` and `/v1/admin/countries/:id/edition`
+endpoints (§11 "Editions admin routes") — no API/contract change in this task.
+
+- **Maps table** (`GET /v1/admin/editions`): one row per edition with its status,
+  price/currency (euros in the UI, cents on the wire — `lib/edition-price.ts`'s
+  `eurosToCents`/`centsToEuros`/`formatPriceCents`), Stripe price id, aggregate
+  counts, and sort order. The **Free** column is purely advisory
+  (`lib/edition-free-count.ts`'s `freeCourtTagKind`): a `live` edition is flagged
+  amber outside the client's 2–3-free-courts rule of thumb (green inside it); a
+  `coming_soon` edition is never flagged regardless of its count. No row action is
+  ever blocked by this tag.
+- **Edit drawer** PATCHes only the changed fields (`lib/edition-patch.ts`'s
+  `buildEditionPatch`, same diff-before-send convention as `court-patch.ts`). The
+  server's live-needs-price-and-Stripe-id 422 and the slug-taken 409 (on the
+  separate "Create map" modal) render through the existing `ApiErrorAlert`
+  unchanged — this page introduces no new error-message mapping. Switching a
+  `live` edition back to `coming_soon` warns via `Modal.confirm` (never
+  `window.confirm`).
+- **Countries by map** table (`GET /v1/admin/countries`, unchanged from §11):
+  a `Select` per row moves that country (and so its courts) to a different
+  edition via `PATCH /v1/admin/countries/:id/edition`, confirmed via
+  `Modal.confirm` first. Optimistic update with rollback-on-failure
+  (`lib/geo-api.ts`'s `moveCountryEdition`); filtered by name/edition with the
+  pure `lib/country-filter.ts`'s `filterCountries`. `AdminCountryDTO` carries no
+  per-country premium-court count, so the confirm copy is generic (not
+  count-specific) — add that count to the DTO in a future task if an operator
+  needs it.
+- `CourtListPage` gained a read-only **Edition** column; `CourtFormPage` shows the
+  court's edition read-only next to the Country field and an added sentence on
+  the lock toggle ("Free courts are open to everyone. Premium courts need the
+  map.") — no new editing of editions from a court.
+- `pnpm --filter @tennis/admin verify:admin-ui` covers this page (pure logic +
+  source-structure checks, no running API needed, same convention as the rest of
+  that harness) — see §2.

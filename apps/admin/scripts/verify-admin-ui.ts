@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { parseCoordinatesFromMapLink } from '../src/lib/maps-link-parser';
 import { createSerialQueue } from '../src/lib/serial-queue';
 import { createUploadBatchTracker } from '../src/lib/upload-batch';
-import { slugify as adminSlugify } from '../src/lib/slugify';
+import { slugify as adminSlugify, URL_SAFE_SLUG_PATTERN } from '../src/lib/slugify';
 // Relative import of the API's OWN slugify, harness-only (never from app code) —
 // asserts the admin UI's auto-slug matches the API's rule byte for byte.
 import { slugify as apiSlugify } from '../../api/src/courts/court-derived-fields';
@@ -39,7 +39,19 @@ import {
   summarizeForConfirm,
 } from '../src/lib/court-import';
 import { importCourts } from '../src/lib/court-import-api';
-import type { AdminCourtDetailDTO, AdminCourtImportReportDTO, AdminCourtListResponseDTO } from '@tennis/contracts';
+import { listEditions, createEdition, updateEdition } from '../src/lib/editions-api';
+import { moveCountryEdition } from '../src/lib/geo-api';
+import { centsToEuros, eurosToCents, formatPriceCents } from '../src/lib/edition-price';
+import { STRIPE_PRICE_ID_PATTERN, buildEditionPatch, editionDetailToFormValues } from '../src/lib/edition-patch';
+import { FREE_COURT_TAG_COLOR, freeCourtTagKind, freeCourtTagLabel } from '../src/lib/edition-free-count';
+import { filterCountries } from '../src/lib/country-filter';
+import type {
+  AdminCountryDTO,
+  AdminCourtDetailDTO,
+  AdminCourtImportReportDTO,
+  AdminCourtListResponseDTO,
+  AdminEditionDTO,
+} from '@tennis/contracts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ADMIN_ROOT = path.resolve(__dirname, '..');
@@ -280,6 +292,13 @@ async function main(): Promise<void> {
     { label: 'sessionStorage', pattern: /\bsessionStorage\b/ },
     { label: 'document.cookie', pattern: /document\.cookie/ },
     { label: 'dangerouslySetInnerHTML', pattern: /dangerouslySetInnerHTML/ },
+    { label: 'window.confirm', pattern: /window\.confirm\(/ },
+    { label: 'window.alert', pattern: /window\.alert\(/ },
+    // Excludes a preceding "." so "Modal.confirm(" / "window.confirm(" (the
+    // approved AntD pattern, already covered by its own check above) never
+    // false-positives here — only a truly bare global call is flagged.
+    { label: 'bare confirm(', pattern: /(?<!\.)\bconfirm\(/ },
+    { label: 'bare alert(', pattern: /(?<!\.)\balert\(/ },
   ];
   for (const { label, pattern } of forbiddenPatterns) {
     const offenders = sourceFiles.filter((f) => pattern.test(readFileSync(f, 'utf8')));
@@ -1002,6 +1021,295 @@ async function main(): Promise<void> {
     expectEqual('googleMapsPinLink: out-of-range -> null', googleMapsPinLink(200, 9), null);
     expectEqual('googleMapsPinLink: NaN -> null', googleMapsPinLink(Number.NaN, 9), null);
     expectEqual('googleMapsPinLink: tiny numbers (1e-7) -> null (exponent form)', googleMapsPinLink(1e-7, 1e-7), null);
+  }
+
+  console.log('\n17. Maps admin UI (TASK_91)\n');
+
+  {
+    const appSource = readFileSync(path.join(ADMIN_ROOT, 'src', 'App.tsx'), 'utf8');
+    const layoutSource = readFileSync(path.join(ADMIN_ROOT, 'src', 'components', 'AppLayout.tsx'), 'utf8');
+    const editionsPageSource = readFileSync(path.join(ADMIN_ROOT, 'src', 'pages', 'EditionsPage.tsx'), 'utf8');
+    const courtListSource = readFileSync(path.join(ADMIN_ROOT, 'src', 'pages', 'CourtListPage.tsx'), 'utf8');
+    const courtFormSource = readFileSync(path.join(ADMIN_ROOT, 'src', 'pages', 'CourtFormPage.tsx'), 'utf8');
+
+    // --- menu item and route ---------------------------------------------
+    expectTrue('App.tsx registers the /editions route', /path="editions"/.test(appSource) && /EditionsPage/.test(appSource));
+    expectTrue(
+      'AppLayout.tsx has a "Maps" menu item linking to /editions',
+      /to="\/editions"/.test(layoutSource) && /Maps<\/Link>/.test(layoutSource),
+    );
+
+    // --- Maps table columns ------------------------------------------------
+    const expectedColumnTitles = [
+      'Name',
+      'Slug',
+      'Status',
+      'Price',
+      'Stripe price id',
+      'Countries',
+      'Courts published',
+      'Free',
+      'Premium',
+      'Sort order',
+    ];
+    for (const title of expectedColumnTitles) {
+      expectTrue(`EditionsPage's Maps table has a "${title}" column`, editionsPageSource.includes(`'${title}'`));
+    }
+    expectTrue('EditionsPage has a row "Edit" action', /<Button onClick=\{\(\) => setEditingEdition\(row\)\}>Edit<\/Button>/.test(editionsPageSource));
+    expectTrue('EditionsPage has a "Create map" button', /Create map/.test(editionsPageSource));
+
+    // --- Free-count tag truth table (0,1,2,3,4 free x live,coming_soon) ----
+    const freeCountCases: Array<{ status: 'live' | 'coming_soon'; count: number; expectedKind: string }> = [
+      { status: 'live', count: 0, expectedKind: 'warning-low' },
+      { status: 'live', count: 1, expectedKind: 'warning-low' },
+      { status: 'live', count: 2, expectedKind: 'ok' },
+      { status: 'live', count: 3, expectedKind: 'ok' },
+      { status: 'live', count: 4, expectedKind: 'warning-high' },
+      { status: 'coming_soon', count: 0, expectedKind: 'neutral' },
+      { status: 'coming_soon', count: 1, expectedKind: 'neutral' },
+      { status: 'coming_soon', count: 2, expectedKind: 'neutral' },
+      { status: 'coming_soon', count: 3, expectedKind: 'neutral' },
+      { status: 'coming_soon', count: 4, expectedKind: 'neutral' },
+    ];
+    for (const c of freeCountCases) {
+      expectEqual(
+        `freeCourtTagKind(${c.status}, ${c.count}) -> ${c.expectedKind}`,
+        freeCourtTagKind(c.status, c.count),
+        c.expectedKind,
+      );
+    }
+    expectEqual('warning-low tag color is amber (gold)', FREE_COURT_TAG_COLOR['warning-low'], 'gold');
+    expectEqual('warning-high tag color is amber (gold)', FREE_COURT_TAG_COLOR['warning-high'], 'gold');
+    expectEqual('ok tag color is green', FREE_COURT_TAG_COLOR.ok, 'green');
+    expectEqual('neutral tag color is the default (grey)', FREE_COURT_TAG_COLOR.neutral, 'default');
+    expectTrue('warning-low label mentions "needs 2–3 free"', freeCourtTagLabel('warning-low', 1).includes('needs 2–3 free'));
+    expectTrue('warning-high label mentions "more than 3 free"', freeCourtTagLabel('warning-high', 4).includes('more than 3 free'));
+    expectEqual('ok label is just the count', freeCourtTagLabel('ok', 3), '3');
+
+    // --- Price conversion (euros <-> cents) --------------------------------
+    expectEqual('eurosToCents(49) -> 4900', eurosToCents(49), 4900);
+    expectEqual('eurosToCents(49.9) -> 4990', eurosToCents(49.9), 4990);
+    expectEqual('eurosToCents(0.1 + 0.2) -> 30 (float-safe)', eurosToCents(0.1 + 0.2), 30);
+    expectEqual('eurosToCents(null) -> null', eurosToCents(null), null);
+    expectEqual('eurosToCents(undefined) -> null', eurosToCents(undefined), null);
+    expectEqual('centsToEuros(4900) -> 49', centsToEuros(4900), 49);
+    expectEqual('centsToEuros(4990) -> 49.9', centsToEuros(4990), 49.9);
+    expectEqual('centsToEuros(null) -> null', centsToEuros(null), null);
+    expectEqual('formatPriceCents(null, "EUR") -> "—"', formatPriceCents(null, 'EUR'), '—');
+    expectEqual('formatPriceCents(4900, "EUR") -> "€49"', formatPriceCents(4900, 'EUR'), '€49');
+    expectEqual('formatPriceCents(4990, "EUR") -> "€49.90"', formatPriceCents(4990, 'EUR'), '€49.90');
+
+    // --- buildEditionPatch: only changed fields ----------------------------
+    const baseEdition: AdminEditionDTO = {
+      id: 'e1',
+      slug: 'europe',
+      name: 'Europe',
+      status: 'live',
+      sortOrder: 10,
+      priceCents: 4900,
+      currency: 'EUR',
+      stripePriceId: 'price_abc123',
+      countryCount: 5,
+      publishedCourtCount: 20,
+      freeCourtCount: 3,
+      lockedCourtCount: 17,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const baseFormValues = editionDetailToFormValues(baseEdition);
+
+    expectEqual('buildEditionPatch with no changes -> {}', buildEditionPatch(baseEdition, baseFormValues), {});
+    expectEqual(
+      'buildEditionPatch: only name changed',
+      buildEditionPatch(baseEdition, { ...baseFormValues, name: 'Europe Map' }),
+      { name: 'Europe Map' },
+    );
+    expectEqual(
+      'buildEditionPatch: only status changed',
+      buildEditionPatch(baseEdition, { ...baseFormValues, status: 'coming_soon' }),
+      { status: 'coming_soon' },
+    );
+    expectEqual(
+      'buildEditionPatch: price changed (euros re-derived to cents)',
+      buildEditionPatch(baseEdition, { ...baseFormValues, priceEuros: 59 }),
+      { priceCents: 5900 },
+    );
+    expectEqual(
+      'buildEditionPatch: price cleared (euros null -> priceCents null)',
+      buildEditionPatch(baseEdition, { ...baseFormValues, priceEuros: null }),
+      { priceCents: null },
+    );
+    expectEqual(
+      'buildEditionPatch: stripePriceId cleared (blank string -> null)',
+      buildEditionPatch(baseEdition, { ...baseFormValues, stripePriceId: '' }),
+      { stripePriceId: null },
+    );
+    expectEqual(
+      'buildEditionPatch: sortOrder changed',
+      buildEditionPatch(baseEdition, { ...baseFormValues, sortOrder: 20 }),
+      { sortOrder: 20 },
+    );
+    expectEqual(
+      'buildEditionPatch: multiple fields changed are all included, untouched fields excluded',
+      buildEditionPatch(baseEdition, { ...baseFormValues, name: 'Europe Map', sortOrder: 20 }),
+      { name: 'Europe Map', sortOrder: 20 },
+    );
+
+    // --- Stripe price id client-side regex (mirrors admin-editions.dto.ts) --
+    expectTrue('STRIPE_PRICE_ID_PATTERN accepts "price_abc123"', STRIPE_PRICE_ID_PATTERN.test('price_abc123'));
+    expectTrue('STRIPE_PRICE_ID_PATTERN accepts "price_1AbCxyz9"', STRIPE_PRICE_ID_PATTERN.test('price_1AbCxyz9'));
+    expectTrue('STRIPE_PRICE_ID_PATTERN rejects "pk_abc123" (wrong prefix)', !STRIPE_PRICE_ID_PATTERN.test('pk_abc123'));
+    expectTrue('STRIPE_PRICE_ID_PATTERN rejects "price_" (empty suffix)', !STRIPE_PRICE_ID_PATTERN.test('price_'));
+    expectTrue('STRIPE_PRICE_ID_PATTERN rejects "price_has-a-dash"', !STRIPE_PRICE_ID_PATTERN.test('price_has-a-dash'));
+
+    // --- 422 message rendered verbatim -------------------------------------
+    // The edit drawer passes the raw thrown error straight into the shared
+    // ApiErrorAlert (never re-stringifying/truncating it), which is what
+    // makes the server's "A live edition needs a price and a Stripe price
+    // id." message (a 422 with no `missing` array) render verbatim.
+    expectTrue(
+      'EditEditionDrawer renders the raw error via the shared ApiErrorAlert',
+      /\{error \? <ApiErrorAlert error=\{error\} \/> : null\}/.test(editionsPageSource),
+    );
+    expectTrue(
+      'EditEditionDrawer does not re-map/truncate the error message itself',
+      !/error\.message\.slice|error\.message\.substring/.test(editionsPageSource),
+    );
+
+    // --- live -> coming_soon confirm ---------------------------------------
+    expectTrue(
+      'switching a live edition back to coming_soon warns via Modal.confirm with the required copy',
+      /edition\.status === 'live' && values\.status === 'coming_soon'/.test(editionsPageSource) &&
+        editionsPageSource.includes('Buyers keep access, but the map stops being purchasable.'),
+    );
+
+    // --- create-form slug validation + 409 mapping --------------------------
+    expectTrue('EDITION_SLUG_PATTERN-equivalent (URL_SAFE_SLUG_PATTERN) accepts "middle-east"', URL_SAFE_SLUG_PATTERN.test('middle-east'));
+    expectTrue('URL_SAFE_SLUG_PATTERN rejects "Middle East" (spaces/caps)', !URL_SAFE_SLUG_PATTERN.test('Middle East'));
+    expectTrue(
+      'CreateEditionModal auto-fills the slug from the name via slugify until touched',
+      /if \(!slugTouched\) form\.setFieldsValue\(\{ slug: slugify\(e\.target\.value\) \}\)/.test(editionsPageSource),
+    );
+    expectTrue(
+      'CreateEditionModal maps a 409 to an inline "That slug is taken." field error',
+      /err\.statusCode === 409/.test(editionsPageSource) &&
+        editionsPageSource.includes("errors: ['That slug is taken.']"),
+    );
+
+    // --- country table select wiring (PATCH path/body) + rollback ----------
+    stubFetch({ status: 200, body: { ok: true } });
+    await moveCountryEdition('country-1', 'edition-2');
+    expectTrue(
+      'moveCountryEdition PATCHes /admin/countries/:id/edition',
+      captured[0]?.url.endsWith('/admin/countries/country-1/edition') && captured[0]?.init.method === 'PATCH',
+    );
+    expectEqual(
+      'moveCountryEdition sends { editionId } as the body',
+      captured[0] ? JSON.parse(captured[0].init.body as string) : undefined,
+      { editionId: 'edition-2' },
+    );
+    expectEqual(
+      'moveCountryEdition sends the CSRF header',
+      (captured[0]?.init.headers as Record<string, string>)?.['X-Tennis-Admin'],
+      '1',
+    );
+
+    expectTrue(
+      'handleMoveCountry applies an optimistic update before the request',
+      /setCountries\(\(prev\) =>\s*\n?\s*prev\.map\(\(c\) => \(c\.id === country\.id \? \{ \.\.\.c, editionId: nextEdition\.id, editionName: nextEdition\.name \} : c\)\)/.test(
+        editionsPageSource,
+      ),
+    );
+    expectTrue(
+      'handleMoveCountry rolls back to the previous country row on failure',
+      /setCountries\(\(prev\) => prev\.map\(\(c\) => \(c\.id === country\.id \? previous : c\)\)\)/.test(editionsPageSource),
+    );
+    expectTrue(
+      'handleMoveCountry confirms via Modal.confirm before moving (no window.confirm)',
+      /Modal\.confirm\(\{\s*\n\s*title: `Move \$\{country\.name\} to \$\{nextEdition\.name\}\?`/.test(editionsPageSource),
+    );
+
+    // --- listEditions / createEdition / updateEdition network shape --------
+    stubFetch({ status: 200, body: [baseEdition] });
+    await listEditions();
+    expectTrue('listEditions GETs /admin/editions', captured[0]?.url.endsWith('/admin/editions') && captured[0]?.init.method === 'GET');
+
+    stubFetch({ status: 201, body: baseEdition });
+    await createEdition({ slug: 'middle-east', name: 'Middle East' });
+    expectTrue('createEdition POSTs /admin/editions', captured[0]?.url.endsWith('/admin/editions') && captured[0]?.init.method === 'POST');
+    expectEqual(
+      'createEdition sends { slug, name }',
+      captured[0] ? JSON.parse(captured[0].init.body as string) : undefined,
+      { slug: 'middle-east', name: 'Middle East' },
+    );
+
+    stubFetch({ status: 200, body: baseEdition });
+    await updateEdition('e1', { name: 'Europe Map' });
+    expectTrue('updateEdition PATCHes /admin/editions/:id', captured[0]?.url.endsWith('/admin/editions/e1') && captured[0]?.init.method === 'PATCH');
+    expectEqual('updateEdition sends only the given patch fields', captured[0] ? JSON.parse(captured[0].init.body as string) : undefined, {
+      name: 'Europe Map',
+    });
+
+    // A live-gate 422 (no `missing` array) surfaces with statusCode/message intact.
+    stubFetch({ status: 422, body: { message: 'A live edition needs a price and a Stripe price id.' } });
+    let editionError: ApiError | undefined;
+    try {
+      await updateEdition('e1', { status: 'live' });
+    } catch (err) {
+      editionError = err instanceof ApiError ? err : undefined;
+    }
+    expectEqual('a live-gate 422 has no missing[] (ApiErrorAlert falls through to the verbatim message branch)', editionError?.missing, undefined);
+    expectEqual(
+      'the live-gate 422 message is preserved verbatim on the thrown ApiError',
+      editionError?.message,
+      'A live edition needs a price and a Stripe price id.',
+    );
+
+    // --- countries filter (search + edition) --------------------------------
+    const sampleCountries: AdminCountryDTO[] = [
+      { id: 'c1', name: 'France', isoCode: 'FR', continent: 'Europe', editionId: 'e1', editionName: 'Europe', regions: [] },
+      { id: 'c2', name: 'Germany', isoCode: 'DE', continent: 'Europe', editionId: 'e1', editionName: 'Europe', regions: [] },
+      { id: 'c3', name: 'Turkey', isoCode: 'TR', continent: 'Asia', editionId: 'e2', editionName: 'Asia', regions: [] },
+    ];
+    expectEqual(
+      'filterCountries with no filters returns every country',
+      filterCountries(sampleCountries, { search: '', editionId: 'all' }).map((c) => c.id),
+      ['c1', 'c2', 'c3'],
+    );
+    expectEqual(
+      'filterCountries by editionId narrows to that map',
+      filterCountries(sampleCountries, { search: '', editionId: 'e1' }).map((c) => c.id),
+      ['c1', 'c2'],
+    );
+    expectEqual(
+      'filterCountries by search is case-insensitive substring match',
+      filterCountries(sampleCountries, { search: 'tur', editionId: 'all' }).map((c) => c.id),
+      ['c3'],
+    );
+    expectEqual(
+      'filterCountries combines search and editionId (AND)',
+      filterCountries(sampleCountries, { search: 'germany', editionId: 'e2' }).map((c) => c.id),
+      [],
+    );
+    expectEqual(
+      'filterCountries treats whitespace-only search as no filter',
+      filterCountries(sampleCountries, { search: '   ', editionId: 'all' }).map((c) => c.id),
+      ['c1', 'c2', 'c3'],
+    );
+
+    // --- court list "Edition" column + court form helper text --------------
+    expectTrue(
+      'CourtListPage has an "Edition" column reading record.edition',
+      /title: 'Edition'/.test(courtListSource) && /record\.edition\?\.name/.test(courtListSource),
+    );
+    expectTrue(
+      'CourtFormPage shows "Free courts are open to everyone. Premium courts need the map." near the lock toggle',
+      courtFormSource.includes('Free courts are open to everyone. Premium courts need the map.'),
+    );
+    expectTrue(
+      'CourtFormPage shows the court\'s edition read-only near the Country field',
+      /Map: \{court\.edition\.name\} — set by the country\./.test(courtFormSource),
+    );
   }
 
   console.log(`\nTotal checks: ${results.length}   Passed: ${results.filter((r) => r.ok).length}   Failed: ${results.filter((r) => !r.ok).length}\n`);

@@ -240,6 +240,9 @@ export function CourtFormPage() {
 
         <Card title="Place" size="small" style={{ marginBottom: 16 }}>
           <CountryRegionFields form={form} countries={countries} onCountriesChanged={handleCountriesChanged} />
+          {isEdit && court && (
+            <p style={{ color: '#888', fontSize: 13 }}>Map: {court.edition.name} — set by the country.</p>
+          )}
         </Card>
 
         <Card title="Exact location" size="small" style={{ marginBottom: 16 }}>
@@ -306,7 +309,7 @@ export function CourtFormPage() {
             name="isLocked"
             label="Locked"
             valuePropName="checked"
-            extra="Premium court: name and exact location are hidden from non-members."
+            extra="Premium court: name and exact location are hidden from non-members. Free courts are open to everyone. Premium courts need the map."
           >
             <Switch />
           </Form.Item>
