@@ -90,7 +90,10 @@ pnpm verify:stripe-e2e     # optional, real Stripe test mode (opt-in)
 `verify:web-billing`, `verify:web-editions` (TASK_88 — per-court `viewerHasAccess`
 masking, `EditionPurchaseList`/checkout-error pure logic, `BillingReturn`'s `?edition=`
 ownership check, and the repo-wide guard against the removed plan/portal identifiers),
-`verify:web-profile`, `verify:ux-pending-states`, `verify:map-autofocus`,
+`verify:web-profile`, `verify:web-profile-tiles` (TASK_90 — the `resolveMapsTileData`
+truth table, `ProfileTiles`/`ProfileMapsModal` static structure, and a repo-wide guard
+against the retired stat-strip/membership-card/collections-strip copy reappearing in
+`features/profile`), `verify:ux-pending-states`, `verify:map-autofocus`,
 `verify:web-nav-courts-map` (TASK_89 — `navItemsFor`/`isActiveRoute` per viewer, a
 repo-wide guard that every `<AppShell>` passes `viewer` not `signedIn`, the `/map`→
 `/courts` redirect builder, `/courts`'s open/locked counters, `?edition=` parsing, and
@@ -1097,3 +1100,41 @@ TASK_85/86/87/87B above are the API side; this is the web side, same deploy.
   working); a bare `/map` renders the picker.
 - **`/membership`** — the public "pick a map to unlock" list (`EditionPurchaseList`),
   unchanged by TASK_89 beyond becoming the guest/free nav's "Membership" item.
+
+### Profile (TASK_90)
+
+- **`/profile`'s body is one tile grid** (`ProfileTiles`, `apps/web/src/features/profile`),
+  replacing the three-cell stat row (Saved Courts/Collections/Countries), the membership
+  card, and the "My collections" strip — all three retired. MAPS is the large tile
+  (spans both columns, tall), SAVED and COLLECTIONS are the two small tiles below it,
+  left and right. The Countries stat is dropped — there is no third small tile.
+- **MAPS count** = editions in `GET /v1/editions` with `owned && status === 'live'` — an
+  all-access owner is never shown a count that includes a `coming_soon` edition they
+  technically "own" through the bundle but can't yet open. The pure derivation
+  (`resolveMapsTileData`, `features/profile/profile-maps-tile.ts`) also carries the
+  preview image + name line + the modal's row list, so both the tile and the modal
+  render from one already-filtered shape.
+- **Owner (count ≥ 1)**: the tile (`ProfileMapsTileButton`, a client island) is a plain
+  button — opening the "My maps" modal is a local UI toggle, not navigation, so it
+  carries no pending/loading state (CLAUDE.md §4 rule 10). **Non-owner (count 0)**: the
+  tile is a `PendingCardLink` to `/membership` and structurally cannot open the modal —
+  `ProfileMapsModal` is imported only inside `ProfileMapsTileButton`, never by
+  `ProfileTiles` itself.
+- **"My maps" modal** (`ProfileMapsModal`) lists **owned LIVE editions only** — never a
+  locked or coming-soon one, even one nominally "owned" via the bundle while still
+  `coming_soon`. Each row links to `/courts?edition=<slug>`; the footer "See all maps"
+  link goes to `/map` (allowlisted in `verify-web-nav-courts-map.ts`'s stray-`/map`-link
+  guard alongside the Footer/nav-items/`/map` page self-link). Dialog mechanics (portal,
+  `role="dialog"` + `aria-modal`, labelled heading, focus move/restore, Esc + backdrop
+  close, body-scroll lock) are copied from `PaywallModal` — the two modals' bodies differ
+  enough that sharing a hook would mostly move code around rather than remove
+  duplication.
+- **`listEditions()` failure degrades, never crashes**: `/profile` reads it OUTSIDE the
+  page's private `loadOrSignIn` `Promise.all` (it's optional-auth, never 401s, but can
+  still fail on a network/API fault) and falls back to a count derived from
+  `user.ownedEditionSlugs` with no preview image and no modal rows.
+- `pnpm --filter @tennis/web verify:web-profile-tiles` is this surface's test coverage —
+  see §2. `verify:web-profile` is UNCHANGED by this task (it only covers the unrelated
+  `PATCH /v1/me` profile-edit mutation, not this screen's composition). Regression:
+  `verify:ux-pending-states`, `verify:web-nav-courts-map`, `verify:web-editions`,
+  `verify:api-parity`.

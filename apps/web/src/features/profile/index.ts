@@ -17,21 +17,20 @@
 // comment for where every old row ended up. ProfileCtaCard is intentionally NOT created
 // either: per FEATURE_21 §9, "Contact Concierge" stays a menu row (now on Settings), so
 // a separate CTA card would be redundant.
+//
+// `ProfileStats`/`ProfileStatLink`, `ProfileMembershipCard`, and `ProfileCollectionsStrip`
+// are RETIRED (TASK_90): the three-cell stat row, the membership card, and the "My
+// collections" strip are replaced by one `ProfileTiles` block (MAPS · SAVED ·
+// COLLECTIONS) — see that component's header comment.
 
 export { ProfileHeader } from './ProfileHeader';
 export type { ProfileHeaderProps } from './ProfileHeader';
 
-export { ProfileStats } from './ProfileStats';
-export type { ProfileStatsProps } from './ProfileStats';
+export { ProfileTiles } from './ProfileTiles';
+export type { ProfileTilesProps } from './ProfileTiles';
 
-export { ProfileStatLink } from './ProfileStatLink';
-export type { ProfileStatLinkProps } from './ProfileStatLink';
-
-export { ProfileMembershipCard } from './ProfileMembershipCard';
-export type { ProfileMembershipCardProps } from './ProfileMembershipCard';
-
-export { ProfileCollectionsStrip } from './ProfileCollectionsStrip';
-export type { ProfileCollectionsStripProps } from './ProfileCollectionsStrip';
+export { resolveMapsTileData } from './profile-maps-tile';
+export type { MapsTileData, ProfileMapRow } from './profile-maps-tile';
 
 export { ProfileEditTrigger } from './ProfileEditTrigger';
 export type { ProfileEditTriggerProps } from './ProfileEditTrigger';

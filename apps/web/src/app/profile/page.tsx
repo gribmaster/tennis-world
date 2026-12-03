@@ -1,27 +1,24 @@
 import type { Metadata } from 'next';
+import type { EditionsResponseDTO } from '@tennis/contracts';
 import { AppShell, PageContainer } from '@/components/layout';
 import { navViewerFrom } from '@/components/layout/nav-items';
 import { PendingLink } from '@/components/navigation';
-import {
-  ProfileCollectionsStrip,
-  ProfileHeader,
-  ProfileMembershipCard,
-  ProfileStats,
-} from '@/features/profile';
+import { ProfileHeader, ProfileTiles, resolveMapsTileData } from '@/features/profile';
 import { CheckoutStatusBanner, parseCheckoutStatus } from '@/features/billing';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
 import { loadOrSignIn } from '@/lib/auth-redirect';
 
 // Profile page (`/profile`) — restyled to the v3 layout (TASK_61 §1,
 // docs/TASK_61_V3_PROFILE_SAVED_SETTINGS.md): a single column on mobile, a two-column
-// page at md+ (avatar/name/stats on the left, membership/"My collections" on the right),
-// gear icon top-right.
+// page at md+ (avatar/name on the left, the MAPS/SAVED/COLLECTIONS tile grid — TASK_90
+// — on the right), gear icon top-right.
 //
 // This is a thin SERVER component and the ONLY repository boundary on the screen. The
 // only interactivity is a self-contained client island dropped into the tree —
 // `ProfileEditTrigger` (inside ProfileHeader; owns the edit-profile modal) and
-// `PaywallTrigger` (inside ProfileMembershipCard's free-tier CTA) — each owning its
-// own state. The rest stays presentational, receiving plain props.
+// `ProfileMapsTileButton` (inside ProfileTiles' owner MAPS tile; owns the "My maps"
+// modal) — each owning its own state. The rest stays presentational, receiving plain
+// props.
 //
 // AUTH (Feature 57): Profile is PRIVATE. In `api` mode the user/saved reads are protected
 // (/v1/me/*) and carry the incoming session cookie via `getRepositoriesForRequest()`. A
@@ -40,7 +37,14 @@ import { loadOrSignIn } from '@/lib/auth-redirect';
 // CHECKOUT BANNER: moved to just under the gear row (TASK_61), spanning the full width
 // above both columns — in the two-column layout there is no shared "top of the single
 // column" spot left for it, and it should be the first thing a Stripe-return visitor sees
-// regardless of which column the membership card ends up in.
+// regardless of which column the tiles end up in.
+//
+// TILES (TASK_90): the three-cell `ProfileStats` row, `ProfileMembershipCard`, and
+// `ProfileCollectionsStrip` are replaced by one `ProfileTiles` block — MAPS (count) ·
+// SAVED (count) · COLLECTIONS (count). The Countries stat is dropped. `listEditions()`
+// is read OUTSIDE `loadOrSignIn`'s `Promise.all` and wrapped in its own try/catch: it's
+// optional-auth (never 401s) but can still fail on a network/API fault, and unlike the
+// private reads above, a failure here must degrade the MAPS tile, not crash the page.
 //
 // NOT `overHero` — Profile has no full-bleed hero, so AppShell's header uses its
 // standard solid bar + 72px offset; this page's own gear row sits below that.
@@ -73,34 +77,36 @@ export default async function ProfilePage({
   // Request-scoped repos so the protected reads authenticate as the logged-in user.
   const repositories = await getRepositoriesForRequest();
 
-  // The ONLY repository reads on this screen. Fetch once; derive; pass props down. All
-  // four are private — `loadOrSignIn` redirects to /signin on a 401 (logged-out, api
-  // mode); any other error still surfaces. `listEditions()` is viewer-aware (TASK_86),
-  // so its `owned` flags reflect this request's real signed-in user.
-  const [user, savedCourts, savedCollections, editionsResponse] = await loadOrSignIn(
+  // The three private reads on this screen. Fetch once; derive; pass props down.
+  // `loadOrSignIn` redirects to /signin on a 401 (logged-out, api mode); any other
+  // error still surfaces.
+  const [user, savedCourts, savedCollections] = await loadOrSignIn(
     () =>
       Promise.all([
         repositories.user.getCurrentUser(),
         repositories.saved.getSavedCourts(),
         repositories.saved.getSavedCollections(),
-        repositories.courts.listEditions(),
       ]),
     '/profile',
   );
 
-  // Names of the editions this viewer owns individually (not via the bundle) — feeds
-  // `ProfileMembershipCard`'s "Your maps" subhead (TASK_88).
-  const ownedEditionNames = editionsResponse.editions
-    .filter((edition) => edition.owned)
-    .map((edition) => edition.name);
+  // `listEditions()` is viewer-aware (TASK_86) but optional-auth — read separately from
+  // the private Promise.all above so a failure degrades the MAPS tile (via the
+  // `editionsResponse: null` fallback in `resolveMapsTileData`) instead of crashing the
+  // whole profile (TASK_90 decision 4).
+  let editionsResponse: EditionsResponseDTO | null = null;
+  try {
+    editionsResponse = await repositories.courts.listEditions();
+  } catch {
+    editionsResponse = null;
+  }
+  const mapsTile = resolveMapsTileData(editionsResponse, user.ownedEditionSlugs);
 
   // Stats are DERIVED server-side from the saved data (never hardcoded; Phase 1 §3.10):
   //   • Saved Courts = number of saved court summaries
   //   • Collections  = number of wishlist folders
-  //   • Countries    = distinct countries across the saved courts
   const savedCourtsCount = savedCourts.length;
   const collectionsCount = savedCollections.length;
-  const countriesCount = new Set(savedCourts.map((court) => court.country)).size;
 
   // Private page — if it rendered, the visitor is signed in. Nav viewer (TASK_89)
   // derives from the SAME `user` already loaded above, not a second read.
@@ -129,38 +135,28 @@ export default async function ProfilePage({
 
           {/* Checkout status (Feature 67) — shown only when Stripe's default success/cancel
               URL lands here with `?checkout=…`. Spans the full width above both columns so
-              it's the first thing a Stripe-return visitor sees. Presentational; the
-              membership card below still reflects the real `/v1/me` state. */}
+              it's the first thing a Stripe-return visitor sees. Presentational; the tiles
+              below still reflect the real `/v1/editions` state. */}
           {checkoutStatus ? (
             <div className="mb-6">
               <CheckoutStatusBanner status={checkoutStatus} />
             </div>
           ) : null}
 
-          {/* Two columns at md+: left (header, stats), right (membership, collections).
-              No explicit grid placement needed — sibling order already gives the right
-              mobile order (header, stats, membership, collections). */}
+          {/* Two columns at md+: left (header), right (tiles). No explicit grid placement
+              needed — sibling order already gives the right mobile order (header, then
+              tiles). */}
           <div className="md:grid md:grid-cols-[320px_1fr] md:items-start md:gap-12">
             <div>
               <ProfileHeader user={user} />
-
-              <ProfileStats
-                savedCourtsCount={savedCourtsCount}
-                collectionsCount={collectionsCount}
-                countriesCount={countriesCount}
-              />
             </div>
 
             <div className="mt-5 md:mt-0">
-              {/* Membership card — unconditional: the free-tier "Unlock the map" variant
-                  and the "Your maps" gradient variant are both real UI, not a branch the
-                  page decides whether to render. */}
-              <ProfileMembershipCard
-                ownsAllEditions={user.ownsAllEditions ?? false}
-                ownedEditionNames={ownedEditionNames}
+              <ProfileTiles
+                maps={mapsTile}
+                savedCourtsCount={savedCourtsCount}
+                collectionsCount={collectionsCount}
               />
-
-              <ProfileCollectionsStrip collections={savedCollections} />
             </div>
           </div>
         </div>

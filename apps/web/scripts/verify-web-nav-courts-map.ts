@@ -474,6 +474,9 @@ const ALLOWED_MAP_HREF_FILES = [
   join('components', 'layout', 'nav-items.ts'),
   // The editions page's own "Try again" retry button — a legitimate self-link.
   join('app', 'map', 'page.tsx'),
+  // TASK_90 — Profile's "My maps" modal footer link ("See all maps"), a deliberate
+  // escape hatch into the full editions picker.
+  join('features', 'profile', 'ProfileMapsModal.tsx'),
 ];
 
 function scanForStrayMapLinks(dir: string): Array<{ file: string; match: string }> {
