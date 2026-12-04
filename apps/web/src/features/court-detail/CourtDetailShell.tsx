@@ -341,7 +341,7 @@ export function CourtDetailShell({
       <div
         className="sticky bottom-[28px] z-30 mx-4 flex items-center gap-2 rounded-pill bg-ink p-[7px] pb-[calc(7px+env(safe-area-inset-bottom))] shadow-[0_16px_40px_rgba(15,15,15,0.18),0_2px_10px_rgba(15,15,15,0.08)] md:hidden"
       >
-        {buildPrimaryAction('flex-1 rounded-pill !h-12 border border-white')}
+        {buildPrimaryAction('flex-1 rounded-pill !h-12 border border-white border-solid')}
         {!locked ? (
           <CourtDetailShareButton courtName={displayName} className={MOBILE_CIRCLE} />
         ) : null}
