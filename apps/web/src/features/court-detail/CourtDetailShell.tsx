@@ -26,11 +26,12 @@ import type { CourtImageDTO } from '@tennis/contracts';
 // handful of presentational seams below — it is a PROP, never derived here.
 //
 // TASK_59 (v3) RESHAPED THE WHOLE SHELL, not just its sizes:
-//   • Desktop (md+) is a two-column CSS GRID: the gallery hero framed box, the thumbnail
-//     strip, the location block and Nearby courts down the LEFT column (explicit
-//     `md:col-start-1`/`md:row-start-*`, independent of DOM order — see page.tsx); the
+//   • Desktop (md+) is a two-column CSS GRID: the gallery hero framed box, the location
+//     block and Nearby courts down the LEFT column (explicit `md:col-start-1`/
+//     `md:row-start-*`, independent of DOM order — see page.tsx; TASK_94 removed the
+//     "Gallery" thumbnail strip row that used to sit between the hero and Location); the
 //     title/chips/description + the inline action row + the review/unlock card down the
-//     RIGHT column, as ONE cell spanning all four rows (`md:row-span-4`).
+//     RIGHT column, as ONE cell spanning all three remaining rows (`md:row-span-3`).
 //   • Mobile keeps the full-bleed hero + overlapping white card. The "white card" div
 //     below is a REAL box at mobile (background, rounded top, negative margin pulling it
 //     up over the hero) but turns `md:contents` at md+ — CSS removes its own box
@@ -174,11 +175,10 @@ export interface CourtDetailShellProps {
    */
   reviewOrUnlockCard: ReactNode;
   /**
-   * The location section, the gallery-strip section and the Nearby-courts section, IN
-   * THAT DOM ORDER (page.tsx's existing order — unchanged) — each carrying its own
-   * `md:col-start-1 md:row-start-*` so the grid can reorder them (strip moves to row 2,
-   * ahead of location's row 3) independently of this DOM order, which is what mobile
-   * actually renders in (no grid there).
+   * The location section and the Nearby-courts section, IN THAT DOM ORDER (page.tsx's
+   * existing order — unchanged) — each carrying its own `md:col-start-1 md:row-start-*`
+   * so the grid places them contiguously under the hero (TASK_94: no empty row — the
+   * "Gallery" thumbnail strip that used to occupy row 2 is gone).
    */
   children: ReactNode;
 }
@@ -283,8 +283,9 @@ export function CourtDetailShell({
               become direct grid items of the container above instead. See the file
               header for why this is the mechanism, not a mobile/desktop fork. */}
           <div className="relative -mt-4 rounded-t-[20px] bg-paper pb-[112px] md:contents">
-            {/* Right column: info panel, spanning all four left-column rows. */}
-            <div className="px-5 pt-5 md:col-start-2 md:row-start-1 md:row-span-4 md:px-0 md:pt-0">
+            {/* Right column: info panel, spanning all three left-column rows (TASK_94:
+                was row-span-4 before the "Gallery" strip row was removed). */}
+            <div className="px-5 pt-5 md:col-start-2 md:row-start-1 md:row-span-3 md:px-0 md:pt-0">
               {infoPanelTop}
 
               {/* Desktop inline action row (TASK_59) — hidden on mobile, which gets the

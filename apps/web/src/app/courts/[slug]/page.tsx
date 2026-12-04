@@ -9,7 +9,6 @@ import { FreeBadge } from '@/components/court/FreeBadge';
 import {
   CourtDetailLocationPreview,
   CourtDetailShell,
-  CourtDetailGalleryStrip,
   CourtDetailTagStrip,
   CourtDetailDescription,
   CourtDetailBlurredDescription,
@@ -58,10 +57,10 @@ import { navViewerFrom, type Viewer } from '@/components/layout/nav-items';
 //
 //   • `locked === false` → `renderUnlocked()`: the v3 layout — mobile full-bleed hero +
 //     overlapping white card / desktop two-column grid (`CourtDetailShell`), tag strip,
-//     clamped-on-mobile/full-on-desktop description, two-column location block, gallery
-//     strip (thumbnails that switch the image at md+), nearby courts, a review card, and
-//     the save/share/collection/directions controls in a mobile floating action bar or a
-//     desktop inline row.
+//     clamped-on-mobile/full-on-desktop description, two-column location block, nearby
+//     courts, a review card, and the save/share/collection/directions controls in a
+//     mobile floating action bar or a desktop inline row. The hero photo itself opens the
+//     lightbox at every breakpoint (TASK_94) — there is no separate thumbnail strip.
 //   • `locked === true`  → `renderLocked()`: the SAME shell and the same sections, in the
 //     locked reading — masked "Premium Court" title, a `PremiumBadge` + surface chip row,
 //     a muted "Name, location and contacts open after unlock." line, a fixed PLACEHOLDER
@@ -369,9 +368,10 @@ function renderUnlocked({
             prototype's invented street address; the model carries no `address` field
             and this feature adds none. The directions href is the SERVER-supplied
             `directionsUrl`; no maps URL is ever built from coordinates here.
-            `md:row-start-3` — desktop left column: gallery(1)/strip(2)/location(3)/
-            nearby(4), independent of this DOM order (TASK_59). */}
-        <section className="px-5 md:col-start-1 md:row-start-3 md:mt-9 md:px-0">
+            `md:row-start-2` — desktop left column: gallery(1)/location(2)/nearby(3),
+            independent of this DOM order (TASK_59; renumbered by TASK_94 after the
+            "Gallery" thumbnail strip row was removed). */}
+        <section className="px-5 md:col-start-1 md:row-start-2 md:mt-9 md:px-0">
           <CourtDetailLocationPreview
             variant="v2"
             locked={false}
@@ -384,13 +384,6 @@ function renderUnlocked({
           />
         </section>
 
-        {/* Gallery strip — drives the hero image through the shared gallery state.
-            `md:row-start-2`: right under the hero at md+ (the thumbnails there), even
-            though it sits after Location in this DOM/mobile order. */}
-        <section className="mt-5 md:col-start-1 md:row-start-2 md:mt-3">
-          <CourtDetailGalleryStrip />
-        </section>
-
         {/* Nearby courts. From `getRelated()` — shared country + surface, not proximity.
             No distance is rendered; see CourtDetailNearbyStrip's header for why. Each
             card masks off ITS OWN `viewerHasAccess` field (TASK_88), not off
@@ -398,7 +391,7 @@ function renderUnlocked({
             every viewer, so a non-owning visitor can reach this branch on a free court
             and must still see OTHER, premium nearby courts masked. */}
         {related.length > 0 ? (
-          <section className="mt-5 md:col-start-1 md:row-start-4 md:mt-9">
+          <section className="mt-5 md:col-start-1 md:row-start-3 md:mt-9">
             <div className="mb-3 flex items-baseline justify-between px-5 md:mb-3.5 md:px-0">
               <h2 className="text-[16px] font-semibold text-ink md:text-[17px]">
                 Nearby courts
@@ -583,8 +576,8 @@ function renderLocked({
             through unused by the locked render path (the always-public jittered
             coordinates; the exact pair is never fetched for this viewer and never
             reaches this component either way). `courtName` here is the MASKED string.
-            `md:row-start-3` — see the unlocked branch. */}
-        <section className="px-5 md:col-start-1 md:row-start-3 md:mt-9 md:px-0">
+            `md:row-start-2` — see the unlocked branch. */}
+        <section className="px-5 md:col-start-1 md:row-start-2 md:mt-9 md:px-0">
           <CourtDetailLocationPreview
             variant="v2"
             locked
@@ -596,19 +589,13 @@ function renderLocked({
           />
         </section>
 
-        {/* Gallery strip — unchanged; the photographs are public. `md:row-start-2`, same
-            reasoning as the unlocked branch. */}
-        <section className="mt-5 md:col-start-1 md:row-start-2 md:mt-3">
-          <CourtDetailGalleryStrip />
-        </section>
-
         {/* Nearby courts — the same strip as unlocked. Its cards apply their OWN masking
             rule (`courtDisplay`, off each related court's own `viewerHasAccess` field,
             TASK_88), which is independent of this page's access result for THIS court
             — a related court the viewer genuinely owns still shows unmasked here even
             though THIS court is locked for them. */}
         {related.length > 0 ? (
-          <section className="mt-5 md:col-start-1 md:row-start-4 md:mt-9">
+          <section className="mt-5 md:col-start-1 md:row-start-3 md:mt-9">
             <div className="mb-3 flex items-baseline justify-between px-5 md:mb-3.5 md:px-0">
               <h2 className="text-[16px] font-semibold text-ink md:text-[17px]">
                 Nearby courts

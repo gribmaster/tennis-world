@@ -4,11 +4,7 @@
 // (apps/web/src/app/courts/[slug]/page.tsx). None of them fetch data or import a
 // repository / @tennis/mock-data — the page supplies everything via props, including the
 // `locked` / `directionsUrl` entitlement result it derives once (Feature 64).
-export {
-  CourtDetailGalleryProvider,
-  CourtDetailGalleryHero,
-  CourtDetailGalleryStrip,
-} from './CourtDetailGallery';
+export { CourtDetailGalleryProvider, CourtDetailGalleryHero } from './CourtDetailGallery';
 export type {
   CourtDetailGalleryProps,
   CourtDetailGalleryProviderProps,

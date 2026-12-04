@@ -15,10 +15,13 @@
 //      own fuller coverage — kept here too since the task names it explicitly).
 //   5. Static scans: no retired brand/copy strings outside comments; the locked Court
 //      Detail page never passes `court.blurb` to the blurred description and carries no
-//      "Unlock location"/"Address hidden" text; `/courts` skips every court/pin read for
-//      a signed-out visitor; `generateMetadata`'s locked branch returns the generic
-//      title with no court name anywhere (a genuine pure-function call, not a regex);
-//      the API's `buildAuthorizeUrl` requests `prompt=select_account`.
+//      "Unlock location"/"Address hidden" text; TASK_94 — no live reference to the
+//      removed "Gallery" thumbnail strip, the hero's zoom button opens at every
+//      breakpoint, the "All photos" control is a button, and the left-column grid rows
+//      are contiguous after the strip row's removal; `/courts` skips every court/pin
+//      read for a signed-out visitor; `generateMetadata`'s locked branch returns the
+//      generic title with no court name anywhere (a genuine pure-function call, not a
+//      regex); the API's `buildAuthorizeUrl` requests `prompt=select_account`.
 //
 // No DOM harness exists in this repo (see sibling scripts' own notes) — behavioural
 // checks run real pure functions against fixtures; the rest assert source text with
@@ -371,6 +374,65 @@ function verifyLockedCourtDetailPage(): void {
   );
 }
 
+function verifyGalleryStripRemoved(): void {
+  console.log('\n5b2. Static scan — TASK_94: "Gallery" thumbnail strip removed, hero opens the lightbox');
+
+  const findings: string[] = [];
+  for (const file of listTsFiles(SRC)) {
+    const code = stripComments(readFileSync(file, 'utf8'));
+    if (/CourtDetailGalleryStrip/.test(code) || /court-gallery-strip/.test(code)) {
+      findings.push(file.replace(WEB_ROOT, '.'));
+    }
+  }
+  expectTrue(
+    'apps/web/src has no live reference to CourtDetailGalleryStrip or "court-gallery-strip"',
+    findings.length === 0,
+    findings.join('\n'),
+  );
+
+  const gallerySrc = stripComments(readSrc(join(SRC, 'features', 'court-detail', 'CourtDetailGallery.tsx')));
+  const zoomButtonMatch = /<button[\s\S]*?cursor-zoom-in[\s\S]*?\/>/.exec(gallerySrc);
+  expectTrue(
+    "the hero's zoom button exists and has no hidden/md:block visibility class (opens at every breakpoint)",
+    !!zoomButtonMatch && !/\bhidden\b/.test(zoomButtonMatch[0]) && !/md:block/.test(zoomButtonMatch[0]),
+    zoomButtonMatch?.[0],
+  );
+
+  const allPhotosIdx = gallerySrc.indexOf('All photos');
+  const beforeAllPhotos = allPhotosIdx === -1 ? '' : gallerySrc.slice(Math.max(0, allPhotosIdx - 450), allPhotosIdx);
+  expectTrue(
+    '"All photos" is a <button>, not an anchor, and no href="#court-gallery-strip" remains',
+    allPhotosIdx !== -1 &&
+      /<button\b/.test(beforeAllPhotos) &&
+      !/<a\b/.test(beforeAllPhotos) &&
+      !/href="#court-gallery-strip"/.test(gallerySrc),
+    beforeAllPhotos,
+  );
+
+  const pageSrc = stripComments(readSrc(join(SRC, 'app', 'courts', '[slug]', 'page.tsx')));
+  expectTrue(
+    'neither court-page branch wraps a <section>…CourtDetailGalleryStrip</section> any more',
+    !/<section[^>]*>\s*<CourtDetailGalleryStrip/.test(pageSrc),
+  );
+
+  // Desktop left column: hero is row-start-1 (CourtDetailShell), so Location/Nearby must
+  // now sit at rows 2/3 with no gap, in BOTH branches (renderUnlocked/renderLocked).
+  const rowStarts = [...pageSrc.matchAll(/md:row-start-(\d)/g)].map((m) => Number(m[1]));
+  expectTrue(
+    'only row-start-2 (Location) and row-start-3 (Nearby) appear in page.tsx, twice each (once per branch) — no row-start-4 (the old Nearby row) and no skipped row',
+    rowStarts.length === 4 &&
+      rowStarts.filter((n) => n === 2).length === 2 &&
+      rowStarts.filter((n) => n === 3).length === 2,
+    rowStarts.join(','),
+  );
+
+  const shellSrc = stripComments(readSrc(join(SRC, 'features', 'court-detail', 'CourtDetailShell.tsx')));
+  expectTrue(
+    'CourtDetailShell\'s right column spans 3 rows now (was row-span-4 before the strip row was removed)',
+    /md:row-span-3/.test(shellSrc) && !/md:row-span-4/.test(shellSrc),
+  );
+}
+
 function verifyCourtsGuestGate(): void {
   console.log('\n5c. Static scan — /courts skips every court/pin read for a signed-out visitor');
   const pageSrc = stripComments(readSrc(join(SRC, 'app', 'courts', 'page.tsx')));
@@ -475,6 +537,7 @@ async function main(): Promise<void> {
   verifyProfileStatusChip();
   verifyBrandAndCopyGuard();
   verifyLockedCourtDetailPage();
+  verifyGalleryStripRemoved();
   verifyCourtsGuestGate();
   verifyGenerateMetadataLockedBranch();
   verifyGoogleAccountChooser();

@@ -101,7 +101,8 @@ repo-wide guard that every `<AppShell>` passes `viewer` not `signedIn`, the `/ma
 (TASK_93 — the `courtAccessTag`/quick-tag-chip pure logic, the status-chip text matrix,
 the locked Court Detail page's no-real-blurb/no-retired-copy guards, the `/courts`
 guest-gate static scan, `generateMetadata`'s locked-branch pure function, and the API's
-`prompt=select_account` text scan).
+`prompt=select_account` text scan; extended by TASK_94 for the removed "Gallery"
+thumbnail-strip guard and the hero zoom button/"All photos" button checks).
 
 `pnpm --filter @tennis/api …`: `verify:effective-entitlement`, `verify:exact-location`,
 `verify:billing-checkout`, `verify:billing-rate-limit`, `verify:stripe-webhook`,
@@ -1269,3 +1270,4 @@ reuse existing components/data, change markup/copy/ordering only. Full task doc:
   `prompt=select_account` text). Regression: `verify:ux-pending-states`,
   `verify:web-nav-courts-map`, `verify:web-editions`, `verify:web-profile-tiles`,
   `verify:web-billing`, `verify:api-parity`, `verify:google-oauth`.
+- TASK_94: no thumbnail strip; hero tap opens the lightbox.

@@ -5,7 +5,7 @@ import { createContext, useContext } from 'react';
 // The Court Detail gallery's shared state — split out of CourtDetailGallery.tsx (Task 18)
 // so CourtDetailGalleryLightbox.tsx can read it WITHOUT importing CourtDetailGallery.tsx,
 // which would create a circular import (CourtDetailGallery.tsx renders the lightbox from
-// inside CourtDetailGalleryStrip). Next's dev-mode webpack throws
+// inside CourtDetailGalleryProvider). Next's dev-mode webpack throws
 // `__webpack_modules__[moduleId] is not a function` at runtime on that cycle even though a
 // production build doesn't catch it — this leaf module is the fix, not a speculative split.
 
@@ -31,12 +31,12 @@ export interface GalleryContextValue {
    */
   courtLabel: string;
   /**
-   * The ONE shared lightbox index (TASK_59). `null` = closed. Both the hero's desktop
-   * zoom trigger and the thumbnail strip's mobile tap open the SAME lightbox through this
-   * — lifted here (rather than each component owning a local index, Task 18's original
-   * design) because v3 gives the hero band its own opener too, and a single shared
-   * instance, rendered once by `CourtDetailGalleryProvider`, is simpler than reasoning
-   * about two independent lightbox mounts that must never both be "open" at once.
+   * The ONE shared lightbox index (TASK_59). `null` = closed. The hero's zoom button/
+   * "All photos" chip (TASK_94: the only openers now, at every breakpoint) all open the
+   * SAME lightbox through this — lifted here (rather than the hero owning a local index)
+   * because a single shared instance, rendered once by `CourtDetailGalleryProvider`, is
+   * simpler than reasoning about multiple independent lightbox mounts that must never
+   * both be "open" at once.
    */
   lightboxIndex: number | null;
   setLightboxIndex: (i: number | null) => void;

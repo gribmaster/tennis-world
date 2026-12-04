@@ -6,15 +6,16 @@ import Image from 'next/image';
 import { FALLBACK_IMAGE, useGallery } from './gallery-context';
 import { useHorizontalSwipe } from './use-horizontal-swipe';
 
-// CourtDetailGalleryLightbox — Task 18. Opened by CourtDetailGalleryStrip when a "Gallery"
-// thumbnail is clicked, at that thumbnail's photo. It is deliberately ISOLATED from the
-// hero band's shared `activeIndex`: it reads `slides`/`courtName`/`courtLabel` from
-// `useGallery()` but keeps its OWN local `index` (seeded from `initialIndex` on open) and
-// never calls the context's `setActiveIndex`. Opening, navigating within, or closing this
-// dialog never moves the hero band.
+// CourtDetailGalleryLightbox — Task 18. Opened by the hero's zoom button/"All photos" chip
+// (TASK_94 — previously also openable from the now-removed "Gallery" thumbnail strip), at
+// the hero's current photo. It is deliberately ISOLATED from the hero band's shared
+// `activeIndex`: it reads `slides`/`courtName`/`courtLabel` from `useGallery()` but keeps
+// its OWN local `index` (seeded from `initialIndex` on open) and never calls the context's
+// `setActiveIndex`. Opening, navigating within, or closing this dialog never moves the
+// hero band.
 //
 // MASKED-NAME INVARIANT: rendered on both the locked and unlocked readings of the page
-// (same `CourtDetailGalleryStrip`, both branches of `app/courts/[slug]/page.tsx`). Its own
+// (same `CourtDetailGalleryHero`, both branches of `app/courts/[slug]/page.tsx`). Its own
 // dialog label and its Prev/Next/Close buttons use `courtLabel` — the DISPLAYED name,
 // masked on the locked page — never the real `courtName`. The image `alt` text keeps using
 // the real `courtName`, same as the hero band above: an alt describes the photograph, it
@@ -71,7 +72,7 @@ function ChevronGlyph({ direction }: { direction: 'left' | 'right' }) {
 }
 
 export interface CourtDetailGalleryLightboxProps {
-  /** Whether the dialog is open. Controlled by CourtDetailGalleryStrip. */
+  /** Whether the dialog is open. Controlled by CourtDetailGalleryHero. */
   open: boolean;
   /** The slide index to open on, seeded from the clicked thumbnail's position. */
   initialIndex: number;

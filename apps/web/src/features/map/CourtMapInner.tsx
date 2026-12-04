@@ -168,7 +168,7 @@ function markerContent(
   img.src = optimizedPinImageUrl(heroImageUrl, pin);
   // Decorative: `wrapper.title`/`aria-label` above already carry the court name as this
   // marker's one accessible name — an alt here would double-announce it (the same "alt
-  // describes the photograph, not a masked surface" reasoning as CourtDetailGalleryStrip,
+  // describes the photograph, not a masked surface" reasoning as CourtDetailGalleryHero,
   // just inverted: here the photo needs no alt at all because it isn't the accessible name).
   img.alt = '';
   img.loading = 'lazy';
