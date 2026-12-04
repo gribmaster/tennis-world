@@ -22,7 +22,7 @@ const sans = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'Tennis World',
+  title: 'The Tennis Map',
   description: 'A curated atlas of the world’s most beautiful tennis courts.',
 };
 

@@ -51,9 +51,9 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const collection = await repositories.collections.getBySlug(slug);
-  if (!collection) return { title: 'Collection — Tennis World' };
+  if (!collection) return { title: 'Collection — The Tennis Map' };
   return {
-    title: `${collection.name} — Tennis World`,
+    title: `${collection.name} — The Tennis Map`,
     description: collection.description ?? `Courts in the ${collection.name} collection.`,
   };
 }

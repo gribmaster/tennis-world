@@ -1,8 +1,11 @@
+import { cache } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AppShell } from '@/components/layout';
 import { BackButton } from '@/components/navigation';
 import { SurfaceChip } from '@/components/court/SurfaceChip';
+import { PremiumBadge } from '@/components/court/PremiumBadge';
+import { FreeBadge } from '@/components/court/FreeBadge';
 import {
   CourtDetailLocationPreview,
   CourtDetailShell,
@@ -10,18 +13,12 @@ import {
   CourtDetailTagStrip,
   CourtDetailDescription,
   CourtDetailBlurredDescription,
-  CourtDetailUnlockCard,
   CourtDetailNearbyStrip,
   CourtDetailReviewCard,
+  buildCourtDetailMetadata,
 } from '@/features/court-detail';
 import { PaywallTrigger } from '@/features/paywall';
-import type {
-  CourtDTO,
-  CourtSummaryDTO,
-  EditionDTO,
-  ExactLocationDTO,
-  UserCollectionDTO,
-} from '@tennis/contracts';
+import type { CourtDTO, CourtSummaryDTO, ExactLocationDTO, UserCollectionDTO } from '@tennis/contracts';
 import { repositories, AuthRequiredError } from '@/lib/repositories';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
 import { getViewerAuthState } from '@/lib/session.server';
@@ -49,7 +46,8 @@ import { navViewerFrom, type Viewer } from '@/components/layout/nav-items';
 // content, not viewer entitlement), with the same session cookie, and degraded to "locked"
 // for a logged-out / non-entitled / unknown viewer (the repo maps 401/403/404 → null). An
 // entitled viewer gets back a `directionsUrl` (server-built from the exact coords) that
-// wires the real "Get Directions" link. NO Stripe, NO checkout — the paywall CTA is
+// wires the real "Route" link (TASK_93 item 13 — was "Get directions"). NO Stripe, NO
+// checkout — the paywall CTA is
 // unchanged for locked users. The location placeholder still never receives or plots
 // lat/lng; only the opaque `directionsUrl` (never the raw coords) reaches the UI, in an
 // href. In MOCK mode there is no auth/entitlement seam, so locked courts stay locked.
@@ -65,9 +63,11 @@ import { navViewerFrom, type Viewer } from '@/components/layout/nav-items';
 //     the save/share/collection/directions controls in a mobile floating action bar or a
 //     desktop inline row.
 //   • `locked === true`  → `renderLocked()`: the SAME shell and the same sections, in the
-//     locked reading — masked title, "Location hidden — Premium only", blurred
-//     description, lock overlay on the map, "Address hidden", and the dark unlock card in
-//     place of the review card; the primary action opens the paywall instead of linking.
+//     locked reading — masked "Premium Court" title, a `PremiumBadge` + surface chip row,
+//     a muted "Name, location and contacts open after unlock." line, a fixed PLACEHOLDER
+//     description (never the real blurb, TASK_93 item 12), a plain grey "Unlock to
+//     reveal" location tile (no map, no address line, no button), and NO review/unlock
+//     card at all — the one CTA is the footer/bar's "Unlock the map" paywall trigger.
 //
 // Both branches receive `locked` and `directionsUrl` as PROPS from the single computation
 // below. Neither re-derives entitlement, neither calls the exact-location endpoint, and no
@@ -89,39 +89,58 @@ import { navViewerFrom, type Viewer } from '@/components/layout/nav-items';
 // branch. Do not mistake a mask below for that boundary, and do not "harden" one by
 // changing the API — that would be an entitlement-model change, out of scope here.
 
-// Per-court page metadata. It uses the court's REAL name for EVERY viewer, locked or not.
+// loadCourtForViewer — the ONE per-request court + access read, shared between
+// `generateMetadata` and the page component via React's `cache()` (TASK_93 item 14) so
+// touching this screen never doubles the court/exact-location calls: Next.js calls both
+// functions for the same request, and `cache()` dedupes same-argument calls across that
+// whole render, not just within one function.
 //
-// WHY THAT IS RIGHT, not cloaking: one page is served identically to everyone — the same
-// HTML, the same masks, the same gate. The tab title and the search snippet NAME the thing
-// the page is about; the body gates the paid detail. Google, a locked visitor and an
-// entitled visitor all see the same title. This is also why it must exist at all: with the
-// locked H1 masked, without this the court's name would vanish from the page entirely and
-// every court would share one indistinguishable title.
+// Mirrors the entitlement derivation the page body used to inline: `getBySlug` (the
+// request-scoped, cookie-carrying read, so an entitled viewer's session reaches a locked
+// court's redaction) then `getExactLocation` — `locked` is `exactLocation === null`,
+// exactly Feature 64's rule. `court: null` (not found) reports `locked: true` too, purely
+// so a caller's destructuring never has to special-case it separately.
+const loadCourtForViewer = cache(async function loadCourtForViewer(slug: string): Promise<{
+  court: CourtDTO | null;
+  locked: boolean;
+  exactLocation: ExactLocationDTO | null;
+}> {
+  const protectedRepos = await getRepositoriesForRequest();
+  const court = await protectedRepos.courts.getBySlug(slug);
+  if (!court) return { court: null, locked: true, exactLocation: null };
+  const exactLocation = await protectedRepos.courts.getExactLocation(court.slug);
+  return { court, locked: exactLocation === null, exactLocation };
+});
+
+// Per-court page metadata (TASK_93 item 14 — previously always used the court's REAL
+// name for every viewer; a locked court's name must not leak into the tab title or any
+// search/share snippet any more). Shares the ONE court/access read above with the page
+// component via `loadCourtForViewer`'s `cache()` wrapper, so this costs no extra
+// round-trip. The actual Metadata shape comes from the pure, unit-tested
+// `buildCourtDetailMetadata` (`features/court-detail/court-metadata.ts`) — this function
+// only resolves WHICH branch applies.
 //
-// PUBLIC FIELDS ONLY: `name`, `surface`, `country` and `region` — the same fields the
-// public `GET /v1/courts/:slug` response carries and that the unlocked page prints in
-// plain text. Nothing entitlement-derived is read here: this function makes NO protected
-// call, never touches `getExactLocation`, and never sees `directionsUrl`, `lat` or `lng`.
-// It uses the PUBLIC `repositories.courts` (not the request-scoped protected repos), so
-// there is no session to leak into a cache key.
+// FALLBACK (TASK_93 item 14): `generateMetadata` runs before the request's cookies are
+// necessarily readable in every Next.js rendering path; if `loadCourtForViewer` throws
+// for that reason, this degrades to the PUBLIC `repositories.courts.getBySlug` read and
+// gates on the court's own (viewer-independent) `isLocked` flag instead of real per-
+// viewer access — every visitor then sees the generic title for a premium court, which
+// is still correct (never the real name) even though it isn't the precise per-viewer
+// answer. Either path reads PUBLIC fields only (`name`, `surface`, `country`, `region`);
+// neither ever sees `directionsUrl`, `lat` or `lng`.
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const court = await repositories.courts.getBySlug(slug);
-  // Not found — the page itself will `notFound()`; keep the title generic rather than
-  // echoing an unresolved slug back at the browser.
-  if (!court) return { title: 'Court — Tennis World' };
-
-  const where = [court.country, court.region].filter(Boolean).join(', ');
-  return {
-    title: `${court.name} — Tennis World`,
-    description: where
-      ? `${court.name} — a ${court.surface.toLowerCase()} court in ${where}, from the Tennis World atlas.`
-      : `${court.name} — a ${court.surface.toLowerCase()} court from the Tennis World atlas.`,
-  };
+  try {
+    const { court, locked } = await loadCourtForViewer(slug);
+    return buildCourtDetailMetadata(court, !locked);
+  } catch {
+    const court = await repositories.courts.getBySlug(slug);
+    return buildCourtDetailMetadata(court, court !== null && !court.isLocked);
+  }
 }
 
 export default async function CourtDetailPage({
@@ -132,19 +151,23 @@ export default async function CourtDetailPage({
 }) {
   const { slug } = await params;
 
-  // Request-scoped, cookie-carrying repos (TASK_72) — resolved BEFORE the court read
-  // (not just for the Add-to-Collection block below) so `court`/`related` carry the
-  // viewer's real session too: an entitled visitor must still see a locked court's
-  // approximate position, and this page's own `locked` branch below depends on a
-  // locked court's `approxLat`/`approxLng` being genuinely absent for a non-entitled
-  // viewer (see `renderLocked`'s location block) rather than merely unused by it.
-  const protectedRepos = await getRepositoriesForRequest();
-
-  const court = await protectedRepos.courts.getBySlug(slug);
+  // The ONE court + access read (TASK_93 item 14), shared with `generateMetadata` via
+  // `cache()` — see that function's header. Carries the viewer's real session (TASK_72):
+  // an entitled visitor must still see a locked court's approximate position, and this
+  // page's own `locked` branch below depends on a locked court's `approxLat`/`approxLng`
+  // being genuinely absent for a non-entitled viewer (see `renderLocked`'s location
+  // block) rather than merely unused by it.
+  const { court, locked, exactLocation } = await loadCourtForViewer(slug);
   if (!court) {
     // Renders the default framework 404 — no custom not-found page needed (Task 8).
     notFound();
   }
+
+  // Request-scoped, cookie-carrying repos (TASK_72) — `loadCourtForViewer` above built
+  // its own for the court/exact-location read (the one `cache()` dedupes); this second
+  // call is cheap (cookie read + object construction, no network call) and is what the
+  // related-courts and Add-to-Collection reads below use.
+  const protectedRepos = await getRepositoriesForRequest();
 
   // `getRelated` keys off the court id (not slug); fetched after the court resolves.
   const related = await protectedRepos.courts.getRelated(court.id, 4);
@@ -179,52 +202,14 @@ export default async function CourtDetailPage({
     }
   }
 
-  // ENTITLEMENT (Feature 64): the locked/unlocked state for THIS court derives ENTIRELY
-  // from the REAL exact-location unlock (`GET /v1/me/courts/:slug/exact-location`,
-  // Feature 63) — the single source of truth — NOT `court.isLocked`. The endpoint IS
-  // the access gate (`canOpenCourt`, TASK_86): 200 ⇒ the viewer can open this court,
-  // 401/403/404 ⇒ not (the repo collapses all three to `null`). Derived ONCE here and
-  // passed down as props — components never recompute it. The Nearby Courts strip
-  // below masks EACH of its own cards off that card's own `viewerHasAccess` field
-  // (TASK_88) rather than off this court's `locked` result — a locked court the viewer
-  // genuinely owns stays unlocked there regardless of what this specific court is.
-  //
-  // Attempted for EVERY court, regardless of `court.isLocked` — that flag describes the
-  // imported/seeded content, not the viewer's access, so gating the call on it would
-  // make the exact-location/zoom-17 map branch unreachable for any court whose `isLocked`
-  // happens to be false even for a viewer who genuinely owns its edition. This runs
-  // through the request-scoped `protectedRepos.courts`, which forwards the session
-  // cookie in `api` mode; a logged-out or non-owning visitor's protected read degrades
-  // to `null` INSIDE the repo (never an exception, never a redirect — this page is
-  // PUBLIC). In MOCK mode the repo always returns `null` (no auth/entitlement seam), so
-  // behavior there is unchanged. A real (non-401/403/404) fault still propagates out of
-  // the repo.
-  const exactLocation: ExactLocationDTO | null =
-    await protectedRepos.courts.getExactLocation(court.slug);
-  const locked = exactLocation === null;
-
+  // ENTITLEMENT (Feature 64): `locked`/`exactLocation` came from `loadCourtForViewer`
+  // above — the REAL exact-location unlock (`GET /v1/me/courts/:slug/exact-location`,
+  // Feature 63) is the single source of truth, NOT `court.isLocked`. Passed down as
+  // props; components never recompute it. The Nearby Courts strip below masks EACH of
+  // its own cards off that card's own `viewerHasAccess` field (TASK_88) rather than off
+  // this court's `locked` result — a locked court the viewer genuinely owns stays
+  // unlocked there regardless of what this specific court is.
   const locationLine = [court.country, court.region].filter(Boolean).join(' · ');
-
-  // EDITION (TASK_88): only resolved when the viewer can't open this court — the
-  // locked branch's `CourtDetailUnlockCard` unlocks THIS court's specific map rather
-  // than opening the generic paywall modal. `listEditions()` is viewer-aware, so
-  // `owned`/`purchasable`/`price` already reflect this request's real viewer.
-  //
-  // TASK_89 carry-over (TASK_88 review): every country backfills an edition
-  // (CLAUDE.md §13), so a missing match is normally a data-integrity fault — but
-  // `listEditions()` itself can also fail transiently (network/5xx), and this page is
-  // PUBLIC: neither case may crash it. Both degrade to `null` here, and the locked
-  // branch below falls back to the generic `PaywallTrigger` unlock control instead of
-  // `CourtDetailUnlockCard` when that happens.
-  let edition: EditionDTO | null = null;
-  if (locked) {
-    try {
-      const editionsResponse = await protectedRepos.courts.listEditions();
-      edition = editionsResponse.editions.find((e) => e.slug === court.editionSlug) ?? null;
-    } catch {
-      edition = null;
-    }
-  }
 
   // Nav viewer state (TASK_89) — a separate `/v1/me` read (cached per-request, same
   // call `app/page.tsx`/`app/courts/page.tsx` make), independent of the signed-in
@@ -244,7 +229,7 @@ export default async function CourtDetailPage({
     viewer: navViewerFrom({ signedIn, isMember }),
   };
 
-  return locked ? renderLocked({ ...shared, edition }) : renderUnlocked(shared);
+  return locked ? renderLocked(shared) : renderUnlocked(shared);
 }
 
 interface RenderProps {
@@ -258,12 +243,6 @@ interface RenderProps {
   initialSaved: boolean;
   signedIn: boolean;
   viewer: Viewer;
-}
-
-interface LockedRenderProps extends RenderProps {
-  /** The edition this court belongs to — `null` when it couldn't be resolved
-   *  (TASK_89: degrade to the generic unlock trigger rather than crash). */
-  edition: EditionDTO | null;
 }
 
 function PinGlyph() {
@@ -350,6 +329,10 @@ function renderUnlocked({
                 {locationLine}
               </span>
               <SurfaceChip surface={court.surface} size="md" />
+              {/* FREE tag beside the surface chip for a free court (TASK_93 item 13) —
+                  no PREMIUM tag for a viewer who has access (item 11), so nothing renders
+                  here for a premium court this viewer owns. */}
+              {!court.isLocked ? <FreeBadge /> : null}
             </div>
 
             {/* Tag chips — scrolls on mobile, wraps at md+. Always shows at least the
@@ -435,15 +418,24 @@ function renderUnlocked({
 // branch inside it on `isLocked`, so this is that same structure with the locked strings
 // and controls, not a second layout.
 //
-// WHAT DIFFERS FROM THE UNLOCKED READING, and only this:
-//   • the serif title → "Unlock to reveal court name"
-//   • country · region → "Location hidden — Premium only"
-//   • the description  → the real text, visually blurred
-//   • the map          → blurred, behind the lock overlay
-//   • the address line → "Address hidden"
-//   • the directions control → disabled "Unlock location", shown at every size
-//   • the dark unlock card replaces the review card, in both its mobile/desktop slots
-//   • the primary action → "Unlock to get directions", opening the paywall
+// WHAT DIFFERS FROM THE UNLOCKED READING (TASK_93 item 12 — reworked from the original
+// Feature 79 reading):
+//   • the serif title → "Premium Court" (was "Unlock to reveal court name")
+//   • under the title → a `PremiumBadge` + the surface chip, then a muted
+//     "Name, location and contacts open after unlock." line (was a pin + "Location
+//     hidden — Premium only" row)
+//   • the description  → a FIXED PLACEHOLDER paragraph, visually blurred — never the
+//     real blurb (was the real text, blurred)
+//   • the location block → ONE plain grey "Unlock to reveal" tile, no map, no address
+//     line, no button (was a blurred map + "Address hidden" + a disabled "Unlock
+//     location" button)
+//   • NO review/unlock card at all (`reviewOrUnlockCard` is `null`) — the dark unlock
+//     card that used to replace the review card here is REMOVED; see
+//     `CourtDetailUnlockCard`'s deletion note in the TASK_93 report
+//   • the primary action → "Unlock the map", opening the paywall highlighted on this
+//     court's own edition (was "Unlock to get directions")
+//   • the mobile action bar shows ONLY the primary button + the heart — no share, no
+//     add-to-list (`CourtDetailShell` branches on its own `locked` prop for this)
 //
 // WHAT DELIBERATELY DOES NOT DIFFER: the surface chip and the tag chips stay VISIBLE. The
 // prototype keeps both (`SurfaceLabel` line 1058, the `.h-scroll` of labels 1062–1069) and
@@ -455,11 +447,11 @@ function renderUnlocked({
 // coordinate, which is server-side; no coordinate, no `directionsUrl` and no entitlement
 // check reaches this branch — `locked` was derived once in the page body above.
 //
-// NO BILLING BEHAVIOUR BEYOND THE REAL CHECKOUT (CLAUDE.md §7, TASK_88). The footer
-// action is a `PaywallTrigger` that opens the shared modal; `CourtDetailUnlockCard`
-// starts checkout directly for this court's own edition via `PaywallCheckoutButton`.
-// Either way no price id, publishable key or Stripe.js reaches this page, and nothing
-// here marks anyone as owning anything — only a real webhook-confirmed purchase does.
+// NO BILLING BEHAVIOUR BEYOND THE REAL CHECKOUT (CLAUDE.md §7, TASK_88). The footer/bar
+// action is a `PaywallTrigger` that opens the shared modal, pointed at this court's own
+// edition via `highlightSlug` — no price id, publishable key or Stripe.js reaches this
+// page, and nothing here marks anyone as owning anything — only a real webhook-confirmed
+// purchase does.
 function renderLocked({
   court,
   related,
@@ -468,21 +460,26 @@ function renderLocked({
   initialSaved,
   signedIn,
   viewer,
-  edition,
-}: LockedRenderProps) {
+}: RenderProps) {
   // The DISPLAYED name. Everything that names this court on the locked page — the H1, the
   // save control's accessible name, the share sheet's title — reads from this ONE string,
   // so the mask cannot leak through one surface while holding on another (the rule
   // Feature 74's HomeCourtSaveHeart established). The real `court.name` is still in the
-  // props and is still used for the gallery's image alt text and for `generateMetadata`.
-  const maskedName = 'Unlock to reveal court name';
+  // props and is still used for the gallery's image alt text; `generateMetadata` derives
+  // its own title separately (see `loadCourtForViewer`/`buildCourtDetailMetadata`).
+  const maskedName = 'Premium Court';
 
-  // The same mask, phrased to read correctly INSIDE a control's accessible name. The H1
-  // string is an instruction ("Unlock to reveal court name") and composes badly — "Save
-  // Unlock to reveal court name" is not a sentence. Controls that name the court get "this
-  // court" instead: it reveals exactly as little, and "Save this court" / "Share this
-  // court" / "Show this court image 2" are names a screen-reader user can act on.
+  // The same mask, phrased to read correctly INSIDE a control's accessible name. Controls
+  // that name the court get "this court" instead: it reveals exactly as little, and "Save
+  // this court" / "Share this court" / "Show this court image 2" are names a
+  // screen-reader user can act on.
   const maskedControlName = 'this court';
+
+  // Fixed placeholder (TASK_93 item 12) — `CourtDetailBlurredDescription` must never
+  // receive the real `court.blurb` on this page; the real text must not be in the HTML
+  // of the locked page at all.
+  const LOCKED_DESCRIPTION_PLACEHOLDER =
+    'The story of this court is revealed once the map is unlocked. Locations, contacts and booking details open to you.';
 
   return (
     // `overHero` — the locked page gets the same full-bleed hero as the unlocked one.
@@ -504,16 +501,19 @@ function renderLocked({
         // There is no directions link for a locked viewer, by construction.
         directionsUrl={null}
         primaryAction={
-          // Opens the SHARED paywall modal — the same path the unlock card uses. Opening
-          // a modal is local UI, so per CLAUDE.md §4 rule 10 it takes no pending
-          // primitive and no spinner. A plain element, not a function — CourtDetailShell
-          // (client) clones it with each render site's extra className; a function prop
-          // can't cross from this Server Component to a Client Component.
+          // Opens the SHARED paywall modal, highlighted on this court's own edition. The
+          // ONE unlock control on this page now (TASK_93 item 12 removed the dark unlock
+          // card). Opening a modal is local UI, so per CLAUDE.md §4 rule 10 it takes no
+          // pending primitive and no spinner. A plain element, not a function —
+          // CourtDetailShell (client) clones it with each render site's extra
+          // className; a function prop can't cross from this Server Component to a
+          // Client Component.
           <PaywallTrigger
             source="court-detail-locked-footer"
+            highlightSlug={court.editionSlug}
             className="btn btn-primary justify-center gap-2"
           >
-            Unlock to get directions
+            Unlock the map
           </PaywallTrigger>
         }
         backControl={
@@ -539,19 +539,18 @@ function renderLocked({
         }
         infoPanelTop={
           <>
-            {/* Masked title block. Same type, same spacing as the unlocked branch — only
-                the two strings change. */}
+            {/* Masked title block (TASK_93 item 12). */}
             <h1 className="serif text-[28px] font-normal leading-[1.15] text-ink md:text-[38px] md:leading-[1.1]">
               {maskedName}
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-2 md:mt-3 md:gap-2.5">
-              <span className="flex items-center gap-1 text-[13px] text-stone">
-                <PinGlyph />
-                Location hidden — Premium only
-              </span>
+              <PremiumBadge />
               {/* The surface chip STAYS — public metadata, and the teaser. */}
               <SurfaceChip surface={court.surface} size="md" />
             </div>
+            <p className="mt-2 text-[13px] text-stone">
+              Name, location and contacts open after unlock.
+            </p>
 
             {/* Tag chips STAY too — same component, same behaviour as unlocked. */}
             <div className="mt-3.5 md:mt-[18px]">
@@ -563,45 +562,28 @@ function renderLocked({
               />
             </div>
 
-            {/* Description: the real (public) blurb, visually blurred, with no "Read
-                more" control — see CourtDetailBlurredDescription for why this is
-                decoration and how it is presented to a screen reader. */}
+            {/* Description: a FIXED PLACEHOLDER paragraph, visually blurred — NEVER the
+                real `court.blurb` (TASK_93 item 12; the real text must not be in this
+                page's HTML at all). No "Read more" control — see
+                CourtDetailBlurredDescription for why this is decoration and how it is
+                presented to a screen reader. */}
             <div className="mt-4 px-5 md:mt-[22px] md:px-0">
-              <CourtDetailBlurredDescription blurb={court.blurb} />
+              <CourtDetailBlurredDescription blurb={LOCKED_DESCRIPTION_PLACEHOLDER} />
             </div>
           </>
         }
-        reviewOrUnlockCard={
-          // The dark unlock card — TASK_59 moved it out of the location block (where
-          // Task 46 had embedded it beside the locked map) and into this slot, the one
-          // the prototype actually draws it in: replacing the review card at the end of
-          // the content / in the info panel. TASK_88: edition-aware — unlocks THIS
-          // court's own map directly rather than opening the generic paywall modal.
-          // TASK_89 carry-over: `edition` is `null` when it couldn't be resolved (a
-          // transient `listEditions()` failure, or — in principle — a data-integrity
-          // gap) — fall back to the generic paywall trigger rather than crash, still
-          // pointed at this court's own edition via `highlightSlug`.
-          edition ? (
-            <CourtDetailUnlockCard edition={edition} />
-          ) : (
-            <PaywallTrigger
-              source="court-detail-locked-footer"
-              highlightSlug={court.editionSlug}
-              className="btn btn-primary w-full justify-center gap-2"
-            >
-              Unlock to get directions
-            </PaywallTrigger>
-          )
-        }
+        // No review/unlock card on the locked page any more (TASK_93 item 12) — the
+        // dark unlock card that used to render here is deleted; the one CTA is the
+        // footer/bar's primary button above.
+        reviewOrUnlockCard={null}
       >
-        {/* Location, locked: the blurred APPROXIMATE map behind the lock overlay,
-            "Address hidden", and the disabled "Unlock location" control (now shown at
-            every size — TASK_59 removed the md:hidden trick that used to defer to the
-            unlock card embedded here). `approxLat`/`approxLng` are the always-public
-            jittered coordinates — the exact pair is never fetched for this viewer and
-            never reaches this component. `courtName` here is the MASKED string: it would
-            feed a map marker's label, which the locked branch does not even plot, and
-            must not carry the real name. `md:row-start-3` — see the unlocked branch. */}
+        {/* Location, locked (TASK_93 item 12): ONE plain grey "Unlock to reveal" tile —
+            no map, no "Address hidden" line, no button; see
+            `CourtDetailLocationPreview`'s own header. `approxLat`/`approxLng` are passed
+            through unused by the locked render path (the always-public jittered
+            coordinates; the exact pair is never fetched for this viewer and never
+            reaches this component either way). `courtName` here is the MASKED string.
+            `md:row-start-3` — see the unlocked branch. */}
         <section className="px-5 md:col-start-1 md:row-start-3 md:mt-9 md:px-0">
           <CourtDetailLocationPreview
             variant="v2"

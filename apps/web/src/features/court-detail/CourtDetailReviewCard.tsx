@@ -13,11 +13,11 @@ import { ReviewModal } from './ReviewModal';
 //
 // ── UNLOCKED BRANCH ONLY ────────────────────────────────────────────────────────────────
 // The page mounts this only in `renderUnlocked()`. That matches the prototype (the card is
-// inside `{!isLocked && …}`, line 1155, and the dark unlock card takes its place when
-// locked) and it is also the right rule on its own terms: a viewer who cannot be told where
-// the court IS has not played there, so inviting them to review it would be inviting a
-// review of a place they have never been. The locked branch keeps `CourtDetailUnlockCard`
-// in this slot, unchanged.
+// inside `{!isLocked && …}`, line 1155) and it is also the right rule on its own terms: a
+// viewer who cannot be told where the court IS has not played there, so inviting them to
+// review it would be inviting a review of a place they have never been. The locked branch
+// renders NO card in this slot at all (TASK_93 item 12 — `reviewOrUnlockCard` is `null`
+// there; the one unlock CTA lives in the footer/bar instead).
 //
 // ── SIGNED OUT ──────────────────────────────────────────────────────────────────────────
 // Submission requires a session (POST /v1/reviews is AuthGuard-protected). So when

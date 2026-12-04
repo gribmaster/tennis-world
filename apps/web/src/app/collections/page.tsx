@@ -48,7 +48,7 @@ import { getViewerAuthState } from '@/lib/session.server';
 // full-bleed image hero, so the app header keeps its standard solid bar + 72px offset.
 
 export const metadata: Metadata = {
-  title: 'Collections — Tennis World',
+  title: 'Collections — The Tennis Map',
   description: 'Curated tennis destinations around the world.',
 };
 

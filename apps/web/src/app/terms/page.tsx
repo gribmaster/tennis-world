@@ -15,9 +15,9 @@ import { getViewerAuthState } from '@/lib/session.server';
 // language before launch (the page's own intro paragraph says so).
 
 export const metadata: Metadata = {
-  title: 'Terms of Service — Tennis World',
+  title: 'Terms of Service — The Tennis Map',
   description:
-    'The terms governing your use of Tennis World. Placeholder copy — not final legal text.',
+    'The terms governing your use of The Tennis Map. Placeholder copy — not final legal text.',
 };
 
 export default async function TermsRoute() {

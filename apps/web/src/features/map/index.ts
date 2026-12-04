@@ -8,6 +8,10 @@
 export { MapExplorer } from './MapExplorer';
 export type { MapExplorerProps } from './MapExplorer';
 
+// TASK_93 item 3: the signed-out `/courts` gate — a guest never reaches MapExplorer.
+export { CourtsGuestGate } from './CourtsGuestGate';
+export type { CourtsGuestGateProps } from './CourtsGuestGate';
+
 // Feature 73: the single-select `MAP_FILTERS` / `MapFilter` vocabulary is gone. The
 // filter MODEL lives in the shared, feature-agnostic `@/components/filters`
 // (`CourtFilterState` + the `FilterSheet` Home reuses). TASK_57 removed the map
@@ -15,6 +19,11 @@ export type { MapExplorerProps } from './MapExplorer';
 // the same shared sheet on both mobile and desktop.
 export { MapSearchBar } from './MapSearchBar';
 export type { MapSearchBarProps } from './MapSearchBar';
+
+// TASK_93 item 14: the quick tag-filter chip row under the search bar.
+export { MapTagChips } from './MapTagChips';
+export type { MapTagChipsProps } from './MapTagChips';
+export { deriveMapTagChips } from './map-tag-chips';
 
 // Real Google Maps engine (Feature 88; migrated off Leaflet — see
 // docs/MAP_PROVIDER_DECISION.md §0) — the SSR-safe wrapper + its marker model. This is

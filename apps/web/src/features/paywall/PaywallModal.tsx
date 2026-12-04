@@ -177,7 +177,8 @@ export function PaywallModal({
           {copy.valueProp}
         </p>
 
-        {/* Benefit list. */}
+        {/* Benefit list — single-line rows (TASK_93 item 10 dropped the old
+            title/subtitle pair; the checkmark bullet treatment is unchanged). */}
         <ul className="mt-7 flex flex-col gap-3.5">
           {copy.benefits.map((benefit) => (
             <li key={benefit.title} className="flex items-start gap-3">
@@ -187,10 +188,7 @@ export function PaywallModal({
               >
                 <CheckGlyph />
               </span>
-              <span>
-                <span className="body-m block text-bone">{benefit.title}</span>
-                <span className="body-s block text-bone/55">{benefit.subtitle}</span>
-              </span>
+              <span className="body-m text-bone">{benefit.title}</span>
             </li>
           ))}
         </ul>

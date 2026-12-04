@@ -15,8 +15,16 @@ export type { SurfaceChipProps } from './SurfaceChip';
 
 export { PremiumBadge } from './PremiumBadge';
 
+export { FreeBadge } from './FreeBadge';
+
 export { CourtImage } from './CourtImage';
 export type { CourtImageProps } from './CourtImage';
 
-export { courtDisplay, courtLocation, courtCategoryTags, courtCardLabels } from './court-display';
-export type { CourtDisplay } from './court-display';
+export {
+  courtDisplay,
+  courtLocation,
+  courtCategoryTags,
+  courtCardLabels,
+  courtAccessTag,
+} from './court-display';
+export type { CourtDisplay, CourtAccessTag } from './court-display';

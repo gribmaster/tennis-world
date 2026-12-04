@@ -40,7 +40,7 @@ import { loadOrSignIn } from '@/lib/auth-redirect';
 // not a second settings surface).
 
 export const metadata: Metadata = {
-  title: 'Settings — Tennis World',
+  title: 'Settings — The Tennis Map',
   description: 'Manage your account and support.',
 };
 

@@ -65,7 +65,7 @@ const COLUMNS: FooterColumn[] = [
     links: [
       // Real static routes (Feature 29) + a mailto Contact, matching the prototype.
       { label: 'About', href: '/about' },
-      { label: 'Contact', href: 'mailto:hello@tennisworld.app' },
+      { label: 'Contact', href: 'mailto:hello@tennismap.app' },
       { label: 'Privacy', href: '/privacy' },
       { label: 'Terms', href: '/terms' },
     ],
@@ -116,7 +116,7 @@ export function Footer() {
         {/* Row 1: brand + copyright */}
         <div className="flex justify-between">
           <div className="serif flex items-baseline gap-2 text-[15px] tracking-[0.08em] text-bone">
-            <span>TENNIS · WORLD</span>
+            <span>THE TENNIS MAP</span>
             <span className="text-bone/40">&middot;</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-4">
@@ -188,7 +188,7 @@ export function Footer() {
         <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-10 border-b border-bone/10 pb-12">
           <div>
             <div className="serif mb-4 text-[20px] font-normal tracking-[0.16em] text-bone">
-              TENNIS · WORLD
+              THE TENNIS MAP
             </div>
             <p className="body-s max-w-[220px] text-bone/50">
               A curated atlas of the world&rsquo;s most beautiful tennis courts.
@@ -208,7 +208,7 @@ export function Footer() {
         {/* Bottom: copyright + version, ported from the prototype. */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-7">
           <div className="eyebrow text-bone/30">
-            &copy; {year} Tennis World &middot; All rights reserved
+            &copy; {year} The Tennis Map &middot; All rights reserved
           </div>
           <div className="eyebrow text-bone/30">v 1.0</div>
         </div>

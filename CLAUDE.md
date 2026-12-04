@@ -97,7 +97,11 @@ against the retired stat-strip/membership-card/collections-strip copy reappearin
 `verify:web-nav-courts-map` (TASK_89 — `navItemsFor`/`isActiveRoute` per viewer, a
 repo-wide guard that every `<AppShell>` passes `viewer` not `signedIn`, the `/map`→
 `/courts` redirect builder, `/courts`'s open/locked counters, `?edition=` parsing, and
-`/map`'s owned/live/coming-soon editions-page ordering).
+`/map`'s owned/live/coming-soon editions-page ordering), `verify:web-client-edits`
+(TASK_93 — the `courtAccessTag`/quick-tag-chip pure logic, the status-chip text matrix,
+the locked Court Detail page's no-real-blurb/no-retired-copy guards, the `/courts`
+guest-gate static scan, `generateMetadata`'s locked-branch pure function, and the API's
+`prompt=select_account` text scan).
 
 `pnpm --filter @tennis/api …`: `verify:effective-entitlement`, `verify:exact-location`,
 `verify:billing-checkout`, `verify:billing-rate-limit`, `verify:stripe-webhook`,
@@ -1076,8 +1080,10 @@ TASK_85/86/87/87B above are the API side; this is the web side, same deploy.
   directly. Used by `PaywallModal` (replacing the old per-plan button loop) and by the
   public `/membership` page (`app/membership/page.tsx` — in `nav-items.ts` as the
   guest/free "Membership" item since TASK_89; also reached via Footer, Profile, and a
-  locked court's unlock card). `CourtDetailUnlockCard` is edition-aware: it unlocks the
-  specific court's own edition, not a generic modal.
+  locked court's "Unlock the map" footer/bar action). `CourtDetailUnlockCard` was
+  REMOVED (TASK_93 item 12 — see §13 "Client edits (TASK_93)"): the locked court page's
+  one unlock control is now a `PaywallTrigger` with `highlightSlug={court.editionSlug}`,
+  so it still opens on this court's own edition without a second, edition-aware card.
 - **`BillingPlanKey`/`BillingPlanSchema`/`BillingPlanDTO`, `CheckoutRequestSchema`/
   `CheckoutRequestDTO`, and `CustomerPortalSessionSchema`/`CustomerPortalSessionDTO`
   were removed from `@tennis/contracts`** (`packages/contracts/src/billing.ts`) — a
@@ -1105,23 +1111,30 @@ TASK_85/86/87/87B above are the API side; this is the web side, same deploy.
 
 ### Profile (TASK_90)
 
-- **`/profile`'s body is one tile grid** (`ProfileTiles`, `apps/web/src/features/profile`),
-  replacing the three-cell stat row (Saved Courts/Collections/Countries), the membership
-  card, and the "My collections" strip — all three retired. MAPS is the large tile
-  (spans both columns, tall), SAVED and COLLECTIONS are the two small tiles below it,
-  left and right. The Countries stat is dropped — there is no third small tile.
+- **`/profile`'s body** (`ProfileTiles`, `apps/web/src/features/profile`) replaced the
+  three-cell stat row (Saved Courts/Collections/Countries), the membership card, and the
+  "My collections" strip — all three retired. The tile-grid layout this TASK_90 section
+  originally describes (MAPS large tile + SAVED/COLLECTIONS small tiles) was ITSELF
+  replaced by TASK_93 item 11 (a saved-places list + a collection card + settings/lists/
+  sign-out rows) — see §13 "Client edits (TASK_93)" below for the current shape. The
+  MAPS-count rule, the owner/non-owner split, and the "My maps" modal described in the
+  rest of this section are UNCHANGED by that redesign.
 - **MAPS count** = editions in `GET /v1/editions` with `owned && status === 'live'` — an
   all-access owner is never shown a count that includes a `coming_soon` edition they
   technically "own" through the bundle but can't yet open. The pure derivation
   (`resolveMapsTileData`, `features/profile/profile-maps-tile.ts`) also carries the
   preview image + name line + the modal's row list, so both the tile and the modal
   render from one already-filtered shape.
-- **Owner (count ≥ 1)**: the tile (`ProfileMapsTileButton`, a client island) is a plain
-  button — opening the "My maps" modal is a local UI toggle, not navigation, so it
-  carries no pending/loading state (CLAUDE.md §4 rule 10). **Non-owner (count 0)**: the
-  tile is a `PendingCardLink` to `/membership` and structurally cannot open the modal —
-  `ProfileMapsModal` is imported only inside `ProfileMapsTileButton`, never by
-  `ProfileTiles` itself.
+- **Owner (count ≥ 1)**: the collection card (`ProfileMapsTileButton`, a client island,
+  now also carrying a "Purchased · N courts" line — TASK_93) is a plain button — opening
+  the "My maps" modal is a local UI toggle, not navigation, so it carries no
+  pending/loading state (CLAUDE.md §4 rule 10). An owner also gets a "Purchase details"
+  row (TASK_93) that opens the SAME modal content via the shared `ProfileMapsModalTrigger`
+  island (`features/profile/ProfileMapsTileButton.tsx`) — so `ProfileTiles` itself DOES
+  reference the modal trigger now, for that row only. **Non-owner (count 0)**: an
+  "Unlock the full collection" card (`UnlockCollectionCard`, TASK_93 — replaces the old
+  `ProfileMapsLockedTile`) links to `/membership` and is structurally unable to open the
+  modal — that component never references it.
 - **"My maps" modal** (`ProfileMapsModal`) lists **owned LIVE editions only** — never a
   locked or coming-soon one, even one nominally "owned" via the bundle while still
   `coming_soon`. Each row links to `/courts?edition=<slug>`; the footer "See all maps"
@@ -1136,9 +1149,10 @@ TASK_85/86/87/87B above are the API side; this is the web side, same deploy.
   still fail on a network/API fault) and falls back to a count derived from
   `user.ownedEditionSlugs` with no preview image and no modal rows.
 - `pnpm --filter @tennis/web verify:web-profile-tiles` is this surface's test coverage —
-  see §2. `verify:web-profile` is UNCHANGED by this task (it only covers the unrelated
-  `PATCH /v1/me` profile-edit mutation, not this screen's composition). Regression:
-  `verify:ux-pending-states`, `verify:web-nav-courts-map`, `verify:web-editions`,
+  see §2 (extended by TASK_93 for the new rows/status chip). `verify:web-profile` is
+  UNCHANGED by this task (it only covers the unrelated `PATCH /v1/me` profile-edit
+  mutation, not this screen's composition). Regression: `verify:ux-pending-states`,
+  `verify:web-nav-courts-map`, `verify:web-editions`, `verify:web-client-edits`,
   `verify:api-parity`.
 
 ### Admin UI: Maps page (TASK_91)
@@ -1179,3 +1193,79 @@ endpoints (§11 "Editions admin routes") — no API/contract change in this task
 - `pnpm --filter @tennis/admin verify:admin-ui` covers this page (pure logic +
   source-structure checks, no running API needed, same convention as the rest of
   that harness) — see §2.
+
+### Client edits (TASK_93)
+
+A small, owner-selected subset of the client's "site vs brief" review (11 Nov, before
+Editions), applied without a model/contracts change (one exception: item 15 below) —
+reuse existing components/data, change markup/copy/ordering only. Full task doc:
+`docs/TASK_93_CLIENT_EDITS_SMALL.md`.
+
+- **Brand**: every user-visible string reads **"The Tennis Map"** (was "Tennis World");
+  the auth wordmark is `THE TENNIS MAP` (`AuthTopBar.tsx`). Package names (`@tennis/*`),
+  identifiers, file names, comments and docs were left alone. Home's hero `<h1>` reads
+  **COURTS** (was ATLAS).
+- **Guest gate on `/courts`**: a signed-out visitor never reaches `MapExplorer` —
+  `app/courts/page.tsx` renders `features/map/CourtsGuestGate.tsx` instead and fetches
+  NO court/pin data at all for that request (only an optional preview photo via the
+  public `repositories.courts.list()`). `MapExplorer`'s own guest branch was removed as
+  dead code (`signedIn` is always `true` there now, but the prop stays — it still feeds
+  the save buttons).
+- **Access tag** — `courtAccessTag` (`components/court/court-display.ts`): `'free'` for
+  an unlocked court, `'premium'` when masked for this viewer, `null` for a premium court
+  the viewer already owns (never a PREMIUM tag for buyers). Rendered as `FreeBadge`
+  (new, `moss`/`paper`) or the existing `PremiumBadge`, in both `CourtCard` variants —
+  `'tile'` (unchanged photo card) and the new `'row'` variant (`MapCourtGrid`'s now
+  single-column-at-every-width list, reference the task doc's `img/map_2.jpg`).
+- **Courts screen extras**: a quick tag-filter chip row under the search bar
+  (`MapTagChips`/`deriveMapTagChips` — surfaces then canonical tags, present-in-the-
+  loaded-set only, capped at 8; toggling writes the SAME `CourtFilterState` the
+  `FilterSheet` edits, never a parallel one) and a wider map at md+ (`MapExplorer`'s grid
+  is `grid-cols-2` at every width now; the map panel spans the heading+list rows via
+  `md:row-span-2`, sticky, ~50% of the page and near-full height — no `CourtMap`/
+  `MapPreviewPanel` engine change, only the wrapper's size/position classes).
+- **Locked Court Detail page** (`app/courts/[slug]/page.tsx`, `CourtDetailShell`,
+  `CourtDetailLocationPreview`): H1 **"Premium Court"** (was "Unlock to reveal court
+  name"); a `PremiumBadge` + surface chip row, then a muted "Name, location and contacts
+  open after unlock." line (was "Location hidden — Premium only"); the description
+  renders a FIXED PLACEHOLDER string, blurred — **`CourtDetailBlurredDescription` is
+  never passed `court.blurb` on this branch; the real text is not in this page's HTML or
+  metadata at all**; the location block is ONE plain grey "Unlock to reveal" tile (no
+  map, no address line, no button); there is no review/unlock card
+  (`reviewOrUnlockCard={null}`) — `CourtDetailUnlockCard` is DELETED (its only caller).
+  The one CTA is the footer/bar's **"Unlock the map"** `PaywallTrigger`
+  (`highlightSlug={court.editionSlug}`). `generateMetadata` mirrors this: a locked
+  court's real name never reaches the tab title or `openGraph`/`twitter` — both are set
+  explicitly to the generic "Premium Court — The Tennis Map" title. The unlocked page
+  gained a FREE badge beside the surface chip, lost the duplicate "Open in Maps" button
+  (the action row/bar's "Route" control, was "Get directions", is the one directions
+  CTA), and its mobile action bar is now one dark (`bg-ink`) block, raised to
+  `bottom-[28px]`, with light-on-dark icon circles — the locked reading's mobile bar
+  shows only the primary button + the heart (no share, no add-to-list).
+- **Membership/Profile**: `/membership` gained a live-data-only hero photo + "`<name>`
+  Map · `<N>` courts" line, four icon benefit rows (`PAYWALL_COPY.benefits`, now single-
+  line items, shared with `PaywallModal`), a guest-only "Already have an account? Log
+  in" line, and "Court hire is paid separately." `/profile` is ONE centred column at
+  every width now (`ProfileHeader`: avatar/name/email/status-chip, no edit-profile pill
+  — reachable instead via `ProfileTiles`' "Account settings" row; `ProfileTiles`: a
+  "Saved places" list, an owner/free collection card, and settings/lists/sign-out rows)
+  — see §13 "Profile (TASK_90)" above for what carried over unchanged (the MAPS-count
+  rule, the "My maps" modal).
+- **Not now** (flagged, not built — needs a model/content change out of this task's
+  scope): Book/Call/Website buttons + a full street address (no phone/website/booking/
+  address fields exist); a neutral URL/slug for locked courts (needs an opaque public id
+  + redirects + sitemap); the magic-link email never arriving (`MailerService` has no
+  real provider wired); "Purchase details" with date/amount/receipt (purchases aren't in
+  the web DTOs — the row opens the existing maps list instead); a GDPR newsletter
+  checkbox and a Collections admin; the data-entry fixes (court names/tags/cities) —
+  Admin UI, not code; the stale About/legal body copy (still says atlas/membership/
+  editorial guides) — needs client-approved wording.
+- **One API line**: `google-auth.service.ts`'s `buildAuthorizeUrl` adds
+  `prompt: 'select_account'` so Google always offers the account chooser.
+- `pnpm --filter @tennis/web verify:web-client-edits` is this task's own coverage (see
+  §2) — pure logic (`courtAccessTag`, `deriveMapTagChips`, the status-chip matrix,
+  `buildCourtDetailMetadata`) plus static scans (no retired brand/copy string, the
+  locked page's no-real-blurb guard, the `/courts` guest-gate ordering, the API's
+  `prompt=select_account` text). Regression: `verify:ux-pending-states`,
+  `verify:web-nav-courts-map`, `verify:web-editions`, `verify:web-profile-tiles`,
+  `verify:web-billing`, `verify:api-parity`, `verify:google-oauth`.

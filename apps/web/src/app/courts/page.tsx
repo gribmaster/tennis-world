@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import { AppShell } from '@/components/layout';
 import { navViewerFrom } from '@/components/layout/nav-items';
 import { parseCourtFilterSearchParams } from '@/components/filters';
-import { MapExplorer } from '@/features/map';
+import { CourtsGuestGate, MapExplorer } from '@/features/map';
 import { resolveActiveEdition } from '@/features/map/edition-filter';
-import { AuthRequiredError } from '@/lib/repositories';
+import { AuthRequiredError, repositories } from '@/lib/repositories';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
 import { getViewerAuthState } from '@/lib/session.server';
 
@@ -38,16 +38,19 @@ import { getViewerAuthState } from '@/lib/session.server';
 // the request-scoped `protectedRepos` (same instance `getViewerAuthState()` already
 // builds for the saved-court ids below) instead of the cookie-less singleton, so an
 // entitled visitor's session reaches the API and a locked court's approximate
-// position is NOT silently withheld from them. A guest/free visitor still gets the
-// same redacted response the public endpoint always returns for a non-entitled
-// caller — this is not a new round-trip, the courts module already carried `auth`
-// for its one protected read (`getExactLocation`) and simply forwards it further now.
+// position is NOT silently withheld from them. A free visitor still gets the same
+// redacted response the public endpoint always returns for a non-entitled caller —
+// this is not a new round-trip, the courts module already carried `auth` for its one
+// protected read (`getExactLocation`) and simply forwards it further now.
+//
+// GUEST GATE (TASK_93 item 3): a signed-out visitor never reaches any of this — the
+// branch at the top of the function returns `CourtsGuestGate` before either court read
+// runs, so no court/pin data is fetched for this screen at all when nobody is signed in.
 //
 // SAVED-COURT IDS (TASK_57): a PROTECTED read, mirroring the same degrade-on-
 // AuthRequiredError block `app/collections/[slug]/page.tsx` / `app/page.tsx` already
-// use for this public screen — a logged-out visitor in `api` mode degrades to an empty
-// saved set rather than a redirect or a crash. Seeds every card's save-button initial
-// state; `MapExplorer` is the one that lifts it into live state (see its own header).
+// use for this public screen. Seeds every card's save-button initial state;
+// `MapExplorer` is the one that lifts it into live state (see its own header).
 //
 // NEAREST-COURT AUTO-FOCUS lives in `MapExpandedModal` (TASK_57) — it asks the BROWSER
 // for the visitor's position only once that modal is opened, not on this page's load.
@@ -59,7 +62,7 @@ import { getViewerAuthState } from '@/lib/session.server';
 // standard solid bar + `--nav-offset` content offset (same as Court Detail).
 
 export const metadata: Metadata = {
-  title: 'Courts — Tennis World',
+  title: 'Courts — The Tennis Map',
   description: 'Explore the world’s most beautiful tennis courts on the map.',
 };
 
@@ -79,6 +82,29 @@ export default async function CourtsPage({
   // the SERVER read, not just the client's initial chip state.
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  // GUEST GATE (TASK_93 item 3): resolved first, off the same cached `/v1/me` read the
+  // signed-in branch below also needs (React `cache()` dedupes it to one call). A
+  // signed-out visitor never reaches the court/pins reads at all — no court data is
+  // fetched for this screen when nobody is signed in.
+  const { signedIn } = await getViewerAuthState();
+  if (!signedIn) {
+    // The ONE optional read a guest gets here: the public, cookie-less court list
+    // (the same read Home already makes), just to find a preview photo. A failed or
+    // empty read degrades to no photo — it must never break this page.
+    let previewImageUrl: string | null = null;
+    try {
+      const courts = await repositories.courts.list();
+      previewImageUrl = courts.find((court) => !court.isLocked)?.heroImageUrl ?? null;
+    } catch {
+      previewImageUrl = null;
+    }
+    return (
+      <AppShell viewer="guest">
+        <CourtsGuestGate previewImageUrl={previewImageUrl} />
+      </AppShell>
+    );
+  }
+
   // Request-scoped, cookie-carrying repos (TASK_72) — one instance shared by the
   // court reads below AND the saved-court-ids read further down, so the viewer's
   // session is read from the incoming cookie exactly once per request.
@@ -95,12 +121,12 @@ export default async function CourtsPage({
     ? resolveActiveEdition(rawEdition, (await protectedRepos.courts.listEditions()).editions)
     : null;
 
-  const [courts, pins, { signedIn, isMember }] = await Promise.all([
+  // `signedIn` is already known `true` here (the guest gate above returned otherwise);
+  // this second `getViewerAuthState()` call is the SAME cached `/v1/me` read, only
+  // pulled again for `isMember` (the nav viewer state).
+  const [courts, pins, { isMember }] = await Promise.all([
     protectedRepos.courts.list({ sort: 'free_first', edition: activeEdition?.slug }),
     protectedRepos.courts.getMapPins(),
-    // Header nav viewer AND this screen's guest/signed-in gate — the same protected
-    // `/v1/me` read `isSignedIn()` used to make. Per-court masking reads each court's
-    // own `viewerHasAccess` field directly (TASK_88), not this account-wide flag.
     getViewerAuthState(),
   ]);
 

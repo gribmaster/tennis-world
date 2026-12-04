@@ -1,0 +1,381 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Tennis Map: сайт vs бриф</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: one column of numbered points; each point = "Сейчас" phone beside "Надо" phone, one line of fix under them */
+:root{
+  --bg:#F6F4F0; --surface:#FFFFFF; --fg:#1C1A17; --muted:#6E6860; --line:#E3DED6;
+  --bad:#B8432F; --bad-bg:#F7E3DE; --warn:#9A6A12; --warn-bg:#F6EBD3; --ok:#3F7A4C; --ok-bg:#E1EFE3; --info:#4A5A78; --info-bg:#E4E8F0;
+  --serif:"Cormorant Garamond",Georgia,"Times New Roman",serif;
+  --sans:Inter,-apple-system,"Segoe UI",Roboto,sans-serif;
+  /* app mock colours stay fixed: they show the app as it looks */
+  --app-bg:#F3F1EC; --app-card:#FFFFFF; --app-ink:#151412; --app-mute:#7A746B; --app-pill:#E9E5DE; --app-line:#E4E0D8;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#17161A; --surface:#222126; --fg:#EEEAE4; --muted:#A39D94; --line:#34323A;
+  --bad:#F08C78; --bad-bg:#3E2420; --warn:#E6B65C; --warn-bg:#3A2F18; --ok:#86C894; --ok-bg:#1F3324; --info:#A9B8D6; --info-bg:#262C3A; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#17161A; --surface:#222126; --fg:#EEEAE4; --muted:#A39D94; --line:#34323A;
+  --bad:#F08C78; --bad-bg:#3E2420; --warn:#E6B65C; --warn-bg:#3A2F18; --ok:#86C894; --ok-bg:#1F3324; --info:#A9B8D6; --info-bg:#262C3A; color-scheme:dark}
+
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:15px;line-height:1.5}
+.wrap{max-width:980px;margin:0 auto;padding-block:32px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:28px}
+header h1{font-family:var(--serif);font-weight:600;font-size:clamp(32px,6vw,46px);line-height:1.05;margin:0;text-wrap:balance}
+header p{margin:8px 0 0;color:var(--muted);max-width:62ch}
+.legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;letter-spacing:.03em;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.chip.bad{background:var(--bad-bg);color:var(--bad)}
+.chip.warn{background:var(--warn-bg);color:var(--warn)}
+.chip.ok{background:var(--ok-bg);color:var(--ok)}
+.chip.info{background:var(--info-bg);color:var(--info)}
+
+nav.toc{display:flex;flex-wrap:wrap;gap:6px}
+nav.toc a{font-size:13px;color:var(--fg);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:5px 12px;background:var(--surface)}
+nav.toc a:hover,nav.toc a:focus-visible{border-color:var(--fg);outline:none}
+
+section.pt{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:22px clamp(16px,3vw,28px) 24px;display:flex;flex-direction:column;gap:18px}
+.pt-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.pt-head .n{font-family:var(--serif);font-size:30px;line-height:1;color:var(--muted);font-variant-numeric:tabular-nums}
+.pt-head h2{font-family:var(--serif);font-weight:600;font-size:28px;line-height:1.1;margin:0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+.pair.three{grid-template-columns:repeat(3,1fr)}
+.col{display:flex;flex-direction:column;align-items:center;gap:10px;min-width:0}
+.col-label{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.col-label.now{color:var(--bad)}
+.col-label.need{color:var(--ok)}
+.note{font-size:12px;color:var(--muted);text-align:center;max-width:30ch}
+.fix{border-top:1px solid var(--line);padding-top:14px;font-size:15px}
+.fix b{font-weight:600}
+
+/* ---------- phone frames ---------- */
+.shot{width:100%;max-width:270px;border-radius:26px;border:1px solid var(--line);overflow:hidden;background:var(--app-bg);display:block}
+.shot img{display:block;width:100%;height:auto}
+.mock{width:100%;max-width:270px;border-radius:26px;border:1px solid var(--line);background:var(--app-bg);color:var(--app-ink);font-family:var(--sans);font-size:11px;padding:12px 11px 14px;display:flex;flex-direction:column;gap:10px;position:relative;overflow:hidden}
+.m-nav{display:flex;justify-content:space-between;background:#FBFAF7;border-radius:999px;padding:4px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.m-nav span{padding:6px 7px;border-radius:999px;font-size:10.5px}
+.m-nav span.on{background:var(--app-pill);font-weight:600}
+.m-hero{border-radius:18px;height:200px;background:linear-gradient(180deg,#6B8FB5 0%,#7E9A6E 48%,#9C6B4A 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:40px;color:#fff;position:relative}
+.m-hero b{font-family:var(--serif);font-weight:500;font-size:38px;letter-spacing:.04em}
+.m-hero small{font-size:9px;letter-spacing:.25em;border:1px solid rgba(255,255,255,.6);border-radius:999px;padding:4px 14px;background:rgba(255,255,255,.15)}
+.m-card{background:var(--app-card);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:7px;align-items:center;text-align:center}
+.m-card .t{font-family:var(--serif);font-size:17px;font-weight:600}
+.m-card .s{color:var(--app-mute);font-size:10px}
+.m-list{align-self:stretch;display:flex;flex-direction:column;gap:6px;text-align:left}
+.m-list div{display:flex;gap:8px;align-items:center}
+.m-ic{width:20px;height:20px;border-radius:50%;background:var(--app-pill);display:inline-flex;align-items:center;justify-content:center;font-size:10px;flex:none}
+.m-btn{background:var(--app-ink);color:#fff;border-radius:999px;text-align:center;padding:10px 8px;letter-spacing:.18em;font-size:9.5px;font-weight:500;align-self:stretch}
+.m-btn.grey{background:#A8A39C}
+.m-search{background:#fff;border-radius:999px;padding:8px 12px;color:var(--app-mute)}
+.m-row{display:flex;gap:8px;align-items:stretch}
+.m-row .h{font-family:var(--serif);font-size:19px;line-height:1.05;flex:1}
+.m-row .box{flex:1;background:#E8E5E0;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--app-mute);font-size:9px;min-height:70px;text-align:center;padding:4px}
+.m-court{border-radius:14px;height:74px;background:linear-gradient(135deg,#55613F,#2E3328);color:#fff;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between}
+.m-court.b{background:linear-gradient(135deg,#7A6252,#3A2E27)}
+.m-court.c{background:linear-gradient(135deg,#4E7590,#9C6B4A)}
+.m-court .tag{align-self:flex-start;font-size:8px;letter-spacing:.12em;background:#C7A46A;border-radius:999px;padding:2px 7px}
+.m-court .tag.clay{background:#F2DED6;color:#8A4A33;letter-spacing:0}
+.m-court .nm{font-family:var(--serif);font-size:15px}
+.m-court .sub{font-size:9px;opacity:.85}
+.mark{outline:2px dashed var(--bad);outline-offset:3px;border-radius:12px}
+.m-bar{display:flex;gap:6px;align-items:center;background:#fff;border-radius:999px;padding:5px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.m-bar .m-btn{flex:1;letter-spacing:.12em;line-height:1.3;padding:6px}
+.m-round{width:30px;height:30px;border-radius:50%;background:var(--app-pill);display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:12px}
+.m-blur{filter:blur(3px);color:var(--app-mute);font-size:10px;text-align:left}
+.m-logo{font-family:var(--serif);letter-spacing:.3em;font-size:12px}
+.m-input{background:#fff;border:1px solid var(--app-line);border-radius:10px;padding:9px;color:var(--app-mute)}
+.m-outline{border:1px solid var(--app-ink);border-radius:10px;padding:9px;text-align:center;letter-spacing:.1em;font-size:9.5px;font-weight:600}
+.empty{width:100%;max-width:270px;border-radius:26px;border:2px dashed var(--line);min-height:300px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);padding:20px;font-size:14px}
+.navcmp{display:flex;flex-direction:column;gap:10px;width:100%;max-width:340px}
+.navcmp .m-nav{font-size:12px}
+.navcmp .m-nav span{font-size:12px;padding:7px 9px;color:#151412}
+.navcmp .x{text-decoration:line-through;text-decoration-color:var(--bad);text-decoration-thickness:2px}
+
+.tbl{width:100%;border-collapse:collapse;font-size:14px;min-width:520px}
+.tbl th{text-align:left;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+.tbl td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl td.was{color:var(--bad);text-decoration:line-through;text-decoration-thickness:1px}
+.plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.plan ul,.fix ul{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.stage{border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.stage:first-child{border-color:var(--ok);background:var(--ok-bg)}
+.st-tag{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.stage:first-child .st-tag{color:var(--ok)}
+code{font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 5px}
+.ba{display:flex;flex-direction:column;gap:14px}
+.ba img{width:100%;max-width:760px;border:1px solid var(--line);border-radius:14px;display:block}
+.divider{padding-top:8px}
+.part{font-family:var(--serif);font-weight:600;font-size:34px;margin:12px 0 0}
+@media (max-width:640px){
+  .pair,.pair.three{grid-template-columns:1fr}
+  .shot,.mock,.empty{max-width:300px}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+html{scroll-behavior:smooth}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Сайт сейчас против брифа</h1>
+    <p>Слева настоящие скриншоты мобильной версии приложения, справа ваш макет. Под каждой парой одна строка: что поменять. Снято 11 ноября.</p>
+    <div class="legend">
+      <span class="chip bad">Меняем</span>
+      <span class="chip warn">Поправить</span>
+      <span class="chip ok">Совпадает</span>
+      <span class="chip info">Решить вам</span>
+    </div>
+  </header>
+  <nav class="toc" aria-label="Пункты">
+    <a href="#menu">1 Меню</a><a href="#home">2 Главная</a><a href="#map">3 Map</a><a href="#membership">4 Membership</a><a href="#profile">5 Profile</a><a href="#locked">6 Закрытые корты</a><a href="#card">7 Кнопки корта</a><a href="#paid-home">8 Главная (оплата)</a><a href="#paid-map">9 Map (оплата)</a><a href="#paid-profile">10 Profile (оплата)</a><a href="#paid-card">11 Корт (оплата)</a><a href="#login">12 Вход</a><a href="#free-home">13 Главная (без оплаты)</a><a href="#free-map">14 Map (без оплаты)</a><a href="#free-membership">15 Оплата</a><a href="#free-profile">16 Profile (без оплаты)</a><a href="#free-cards">17 Корты (без оплаты)</a><a href="#data">18 Ошибки в данных</a>
+  </nav>
+  <div class="divider"><h2 class="part">Без входа</h2></div>
+  <!-- 1 -->
+  <section class="pt" id="menu">
+    <div class="pt-head"><span class="n">1</span><h2>Меню</h2><span class="chip bad">Меняем</span></div>
+    <div class="pair">
+      <div class="col">
+        <span class="col-label now">Сейчас на сайте</span>
+        <div class="navcmp">
+          <div class="m-nav"><span class="on x">Atlas</span><span>Courts</span><span class="x">Collections</span><span>Profile</span></div>
+        </div>
+        <span class="note">Membership нет. Collections есть, хотя в брифе её нет.</span>
+      </div>
+      <div class="col">
+        <span class="col-label need">Надо по брифу</span>
+        <div class="navcmp">
+          <div class="m-nav"><span class="on">Courts</span><span>Map</span><span>Membership</span><span>Profile</span></div>
+        </div>
+        <span class="note">Коллекции живут в профиле после покупки.</span>
+      </div>
+    </div>
+    <div class="fix"><b>Поменять:</b> Atlas → Courts, Courts → Map, Collections → Membership. Заголовок на карусели ATLAS → COURTS (во всех состояниях).</div>
+  </section>
+
+
+  <section class="pt" id="home">
+    <div class="pt-head"><span class="n">2</span><h2>Главная</h2><span class="chip warn">Только баннер</span></div>
+    <div class="pair three">
+      <div class="col"><span class="col-label now">Сейчас · верх</span><div class="shot"><img src="img/now_g_home.jpg" alt="Главная сейчас: карусель ATLAS"></div></div>
+      <div class="col"><span class="col-label now">Сейчас · ниже</span><div class="shot"><img src="img/now_g_home2.jpg" alt="Главная сейчас: блок 120+ Beautiful Tennis Courts"></div></div>
+      <div class="col"><span class="col-label need">Надо по брифу</span><div class="shot"><img src="img/home_need.jpg" alt="Макет главной"></div></div>
+    </div>
+    <div class="fix"><b>Поменять только баннер</b> под разовую покупку: «Monthly, quarterly or yearly. Cancel anytime» → «One-time payment. No subscription», «for as long as you are a member» → «forever». Всё остальное оставить. ATLAS → COURTS уже в пункте 1.</div>
+  </section>
+  <section class="pt" id="map">
+    <div class="pt-head"><span class="n">3</span><h2>Map без входа</h2><span class="chip bad">Меняем</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_g_map.jpg" alt="Map сейчас для гостя"></div></div>
+      <div class="col"><span class="col-label need">Надо по брифу</span><div class="shot"><img src="img/map_1.jpg" alt="Макет: Explore the courts"></div></div>
+    </div>
+    <div class="fix"><b>Поменять:</b> гостю вместо списка показать экран «Explore the courts» с кнопкой SIGN UP.</div>
+  </section>  <!-- 4 -->
+  <section class="pt" id="membership">
+    <div class="pt-head"><span class="n">4</span><h2>Membership</h2><span class="chip bad">Не сделано</span></div>
+    <div class="pair">
+      <div class="col">
+        <span class="col-label now">Сейчас на сайте</span>
+        <div class="empty">Вкладки нет.<br><br>Ближе всего блок на главной: «120+», без цены, «monthly, quarterly or yearly».</div>
+      </div>
+      <div class="col">
+        <span class="col-label need">Надо по брифу</span>
+        <div class="shot"><img src="img/membership_1.jpg" alt="Макет Membership: 100 Beautiful Tennis Courts, €XX, one-time payment"></div>
+      </div>
+    </div>
+    <div class="fix"><b>Поменять:</b> сделать экран Membership: 100 кортов, цена €XX, «One-time payment. No subscription», «Court hire is paid separately».</div>
+  </section>
+
+
+  <section class="pt" id="profile">
+    <div class="pt-head"><span class="n">5</span><h2>Profile без входа</h2><span class="chip warn">Поправить</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_g_profile.jpg" alt="Страница входа сейчас"></div></div>
+      <div class="col"><span class="col-label need">Надо по брифу</span><div class="shot"><img src="img/profile_1.jpg" alt="Макет: Your Profile"></div></div>
+    </div>
+    <div class="fix"><b>Поменять:</b> «Tennis World» → «The Tennis Map».</div>
+  </section>
+  <section class="pt" id="locked">
+    <div class="pt-head"><span class="n">6</span><h2>Закрытые корты в списке</h2><span class="chip ok">Решено</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_g_map.jpg" alt="Закрытые корты сейчас"></div><span class="note">Сейчас: «Premium Court», название и город скрыты.</span></div>
+      <div class="col"><span class="col-label need">В вашем макете (вход без оплаты)</span><div class="shot"><img src="img/map_2.jpg" alt="Макет: закрытые корты с названием"></div><span class="note">В макете: Garden Tennis Club, Èze и замочек «Locked». Название и город видно, закрыто остальное.</span></div>
+    </div>
+    <div class="fix"><b>Решение:</b> оставить как сейчас: закрытые корты «Premium Court» с золотым тегом PREMIUM. На открытых кортах добавить зелёный тег <b>FREE</b>.<br><br><b>Важно:</b> раз название закрытого корта скрыто, его не должно быть ни в ссылке (/courts/monte-carlo-country-club), ни в заголовке вкладки браузера, ни в превью ссылки. Для закрытых кортов — нейтральный ID и общий заголовок. Описание под размытием — текст-заглушка, а не настоящий текст.</div>
+  </section>
+  <section class="pt" id="card">
+    <div class="pt-head"><span class="n">7</span><h2>Кнопки в карточке корта</h2><span class="chip warn">Поправить</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_g_card.jpg" alt="Карточка корта сейчас для гостя"></div><span class="note">Белая плашка сливается с фоном и стоит слишком низко. Главная кнопка ломается на три строки.</span></div>
+      <div class="col"><span class="col-label need">Ваш референс (Places)</span><div class="shot"><img src="img/places_card.jpg" alt="Places: блок кнопок"></div></div>
+    </div>
+    <div class="fix"><b>Поменять:</b> кнопки собрать в один тёмный блок, как в Places, и поднять выше. Без оплаты те же кнопки с замочком.</div>
+  </section>
+  <div class="divider" id="paid"><h2 class="part">После покупки</h2></div>
+
+  <section class="pt" id="paid-home">
+    <div class="pt-head"><span class="n">8</span><h2>Главная после покупки</h2><span class="chip ok">Ничего не менять</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_p_home.jpg" alt="Главная после покупки сейчас"></div></div>
+      <div class="col"><span class="col-label need">Надо по брифу</span><div class="shot"><img src="img/home_need.jpg" alt="Макет главной"></div></div>
+    </div>
+    <div class="fix"><b>Ничего не менять.</b> После пункта 1 здесь будет COURTS.</div>
+  </section>
+  <section class="pt" id="paid-map">
+    <div class="pt-head"><span class="n">9</span><h2>Map после покупки</h2><span class="chip ok">Оставить как есть</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_p_map.jpg" alt="Map после покупки сейчас"></div></div>
+      <div class="col"><span class="col-label need">Надо по брифу</span><div class="shot"><img src="img/map_3.jpg" alt="Макет карты после покупки"></div></div>
+    </div>
+    <div class="fix"><b>Оставить как есть.</b> Ошибки в названиях и городах — в пункте 18.</div>
+  </section>
+  <section class="pt" id="paid-profile">
+    <div class="pt-head"><span class="n">10</span><h2>Profile после покупки</h2><span class="chip bad">Меняем</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_p_profile.jpg" alt="Profile после покупки сейчас"></div><span class="note">«Renews automatically» — это подписка. Сохранённые корты только цифрой.</span></div>
+      <div class="col"><span class="col-label need">Надо по брифу</span><div class="shot"><img src="img/profile_3.jpg" alt="Макет профиля после покупки"></div></div>
+    </div>
+    <div class="fix"><b>Поменять:</b> статус «Europe Map — Unlocked», список Saved places с фото, купленная коллекция, строки Purchase details · Account settings · Log out.</div>
+  </section>
+  <section class="pt" id="paid-card">
+    <div class="pt-head"><span class="n">11</span><h2>Карточка корта после покупки</h2><span class="chip warn">Поправить</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_p_card.jpg" alt="Карточка корта после покупки сейчас"></div><span class="note">Адрес только «Monaco · Roquebrune». Нет телефона и сайта. Open in Maps дублирует Get directions.</span></div>
+      <div class="col"><span class="col-label need">Ваш референс (Places)</span><div class="shot"><img src="img/places_card.jpg" alt="Places: кнопки Call, Website, Route, Saved"></div></div>
+    </div>
+    <div class="fix"><b>Поменять:</b> один тёмный блок кнопок Book · Call · Route · Save выше, полный адрес и контакты, убрать плашки PREMIUM у оплативших.</div>
+  </section>  <!-- 12 -->
+  
+
+
+  <section class="pt" id="login">
+    <div class="pt-head"><span class="n">12</span><h2>Вход через Google и по почте</h2><span class="chip bad">Меняем</span></div>
+    <div class="plan">
+      <div><b>Нельзя выбрать другой Google-аккаунт</b>
+        <p style="margin:6px 0 0">Приложение не просит Google показать выбор аккаунта, поэтому Google сразу подставляет тот, в который пользователь уже вошёл. У многих по два аккаунта (личный и рабочий), и они не смогут выбрать нужный.</p>
+      </div>
+      <div><b>Письмо со ссылкой для входа не приходит</b>
+        <p style="margin:6px 0 0">POST /v1/auth/request-link отвечает 202, но письмо не доходит, в том числе в спам. Новый аккаунт через почту сейчас создать нельзя.</p>
+      </div>
+    </div>
+    <div class="fix"><b>Поменять:</b> добавить <code>prompt=select_account</code> в запрос авторизации Google, чтобы всегда показывался выбор аккаунта. Проверить сервис рассылки: подтверждён ли домен tennismap.app (SPF, DKIM) и не включён ли тестовый режим.</div>
+  </section>
+
+  <div class="divider" id="states"><h2 class="part">Вход без оплаты</h2><p style="margin:6px 0 0;color:var(--muted)">Снято под вторым аккаунтом без подписки, 11 ноября.</p></div>
+
+  <section class="pt" id="free-home">
+    <div class="pt-head"><span class="n">13</span><h2>Главная · вход без оплаты</h2><span class="chip ok">Ничего не менять</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_f_home.jpg" alt="Главная без оплаты"></div></div>
+      <div class="col"><span class="col-label need">Надо по брифу</span><div class="shot"><img src="img/home_need.jpg" alt="Макет главной"></div></div>
+    </div>
+    <div class="fix"><b>Ничего не менять.</b> После пункта 1 здесь будет COURTS.</div>
+  </section>
+  <section class="pt" id="free-map">
+    <div class="pt-head"><span class="n">14</span><h2>Map · вход без оплаты</h2><span class="chip warn">Поправить</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_f_map.jpg" alt="Map без оплаты"></div><span class="note">Открыто 3 корта, но список начинается с закрытых. Открытые теряются внизу.</span></div>
+      <div class="col"><span class="col-label need">Надо по брифу</span><div class="shot"><img src="img/map_2.jpg" alt="Макет карты без оплаты"></div></div>
+    </div>
+    <div class="fix"><b>Поменять:</b> открытые корты поставить первыми, с зелёным тегом FREE. Закрытые после, с тегом PREMIUM (решение пункта 6).</div>
+  </section>
+  <section class="pt" id="free-membership">
+    <div class="pt-head"><span class="n">15</span><h2>Окно оплаты</h2><span class="chip bad">Меняем: новая модель</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_f_membership.jpg" alt="Окно оплаты сейчас"></div><span class="note">Подписка $9 / $24 / $79 в долларах. Обещаны Desert-коллекция, гиды и «консьерж», которых нет.</span></div>
+      <div class="col"><span class="col-label need">Надо по брифу</span><div class="shot"><img src="img/membership_2.jpg" alt="Макет Membership без оплаты"></div></div>
+    </div>
+    <div class="fix">
+      <p style="margin:0 0 12px"><b>Утверждено:</b> на запуске разовая покупка карты региона, подписка позже. Убрать $9 / $24 / $79 и обещания, которых нет в продукте (Desert collection, Editorial guides, Concierge priority).</p>
+      <div class="stages">
+        <div class="stage"><span class="st-tag">Этап 1 · запуск</span><b>Europe Map</b><span>Разовая покупка €XX. «One-time payment. No subscription». Все новые корты Европы входят бесплатно. Без пробного периода: вместо него 2–3 корта FREE.</span></div>
+        <div class="stage"><span class="st-tag">Этап 2 · новые регионы</span><b>Asia Map, Middle East Map…</b><span>Каждая карта — отдельная покупка. Плюс набор «Все карты» со скидкой и цена-апгрейд для купивших Европу.</span></div>
+        <div class="stage"><span class="st-tag">Этап 3 · сообщество</span><b>Membership</b><span>Подписка, месячная и годовая, когда появятся профили людей, события, новости: все карты + сообщество. Пробный период 7 дней. Ранним покупателям бонус.</span></div>
+      </div>
+      <p style="margin:18px 0 6px"><b>Три разные вещи — не путать</b></p>
+      <div style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th></th><th>Map</th><th>Collections</th><th>Фильтры (теги)</th></tr></thead>
+          <tbody>
+            <tr><td>Что это</td><td>Регион: Europe, Asia</td><td>Подборки Janet вручную: Riviera Icons, Desert Courts</td><td>Sea View, Clay, Desert, Mountains</td></tr>
+            <tr><td>Платно?</td><td>Да, это и есть покупка</td><td>Нет</td><td>Нет</td></tr>
+            <tr><td>Кто собирает</td><td>Корт привязан к одной карте</td><td>Janet отмечает корты вручную</td><td>Автоматически по тегам корта</td></tr>
+            <tr><td>Где видно</td><td>Membership, замочек на корте, профиль «My Maps»</td><td>Ряд «Collections» на главной</td><td>Поиск и кнопки на карте</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin:18px 0 6px"><b>Как это выглядит на экранах</b> (слева утверждено, справа станет)</p>
+      <div class="ba">
+        <img src="img/ba_home.jpg" alt="Главная: ряд Collections под баннером">
+        <img src="img/ba_membership.jpg" alt="Membership: Unlock the map, Europe Map">
+        <img src="img/ba_map.jpg" alt="Map: фильтры по тегам">
+        <img src="img/ba_profile.jpg" alt="Профиль: Europe Map — Unlocked, My Maps">
+        <img src="img/ba_card.jpg" alt="Карточка корта: Europe Map и коллекция">
+      </div>
+      <p style="margin:18px 0 6px"><b>Что сделать технически (веб-версия)</b></p>
+      <ul>
+        <li>У каждого корта в админке: поле <b>Map</b> (Europe, Asia…), галочка <b>Free</b>, <b>теги</b> (уже есть).</li>
+        <li><b>Collections</b> — отдельный раздел админки: название, обложка, описание, выбор кортов вручную. Один корт может быть в нескольких коллекциях.</li>
+        <li>У пользователя — список купленных карт. Корт открыт, если его Map есть в списке или стоит галочка Free. Иначе замочек и тег PREMIUM.</li>
+        <li>Доступ хранить по картам, а не одним флагом «оплачено» / «Active subscriber».</li>
+        <li>В Stripe каждая карта — отдельный товар с разовой оплатой (не подписка). Оплатил «Europe Map» → пользователю записывается «куплено: Europe».</li>
+        <li>Подписка в будущем (месячная и годовая) = доступ ко всем картам сразу, в той же схеме.</li>
+        <li>При регистрации галочка «Хочу получать новости о новых кортах и картах», по умолчанию не отмечена. Требование GDPR для рекламных писем.</li>
+        <li>Тексты: статус «Europe Map — Unlocked», в Membership «Unlock the map» и «Europe Map», в профиле раздел «My Maps», свои списки пользователя — «My lists».</li>
+      </ul>
+    </div>
+  </section>
+  <section class="pt" id="free-profile">
+    <div class="pt-head"><span class="n">16</span><h2>Profile · вход без оплаты</h2><span class="chip ok">Почти совпадает</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас в приложении</span><div class="shot"><img src="img/now_f_profile.jpg" alt="Profile без оплаты"></div><span class="note">Блок «Choose your membership» по смыслу как в макете.</span></div>
+      <div class="col"><span class="col-label need">Надо по брифу</span><div class="shot"><img src="img/profile_2.jpg" alt="Макет профиля без оплаты"></div></div>
+    </div>
+    <div class="fix"><b>Добавить:</b> email, плашку «Free access», строки Account settings и Log out. Сейчас они спрятаны за шестерёнкой.</div>
+  </section>
+  <section class="pt" id="free-cards">
+    <div class="pt-head"><span class="n">17</span><h2>Открытый и закрытый корт</h2><span class="chip warn">Внести правки</span></div>
+    <div class="pair">
+      <div class="col"><span class="col-label now">Сейчас · открытый корт</span><div class="shot"><img src="img/now_f_open.jpg" alt="Открытый корт без оплаты"></div><span class="note">Всё открыто, но адрес только «France · Ze-Sur-Mer».</span></div>
+      <div class="col"><span class="col-label need">Сейчас · закрытый корт</span><div class="shot"><img src="img/now_f_locked.jpg" alt="Закрытый корт без оплаты"></div><span class="note">Четыре разных «Unlock», как у гостя.</span></div>
+    </div>
+    <div class="fix">
+      <div class="plan">
+        <div><b>Закрытый корт</b> — один замочек вместо четырёх «Unlock»
+          <ul>
+            <li>Заголовок «Premium Court», как в списке, вместо «Unlock to reveal court name».</li>
+            <li>Под заголовком тег PREMIUM и одна строка: «Name, location and contacts open after unlock».</li>
+            <li>Описание размыто, под размытием текст-заглушка.</li>
+            <li>Location: только серая карта с замочком. Серую кнопку «UNLOCK LOCATION» убрать.</li>
+            <li>Внизу одна тёмная кнопка <b>UNLOCK THE MAP</b> и сердечко «сохранить». «Unlock to get directions» убрать.</li>
+          </ul>
+        </div>
+        <div><b>Открытый корт</b>
+          <ul>
+            <li>Зелёный тег <b>FREE</b> на фото.</li>
+            <li>Внизу тёмный блок кнопок, как в Places: Route · Call · Website · Save.</li>
+            <li>Полный адрес вместо «France · Ze-Sur-Mer».</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>  <div class="divider"><h2 class="part">Данные</h2></div>
+  <section class="pt" id="data">
+    <div class="pt-head"><span class="n">18</span><h2>Ошибки в данных</h2><span class="chip bad">Исправить в админке</span></div>
+    <div style="overflow-x:auto">
+      <table class="tbl">
+        <thead><tr><th>Корт</th><th>Сейчас</th><th>Должно быть</th></tr></thead>
+        <tbody>
+          <tr><td>Hotel Cap-Estel</td><td class="was">France · Ze-Sur-Mer</td><td>France · Èze-sur-Mer</td></tr>
+          <tr><td>Monte-Carlo Country Club</td><td class="was">Monaco · Roquebrune</td><td>France · Roquebrune-Cap-Martin (клуб на французской земле)</td></tr>
+          <tr><td>Domaine des Étangs</td><td class="was">DOMAINE DES ETANGS</td><td>Domaine des Étangs</td></tr>
+          <tr><td>Tennis de la Cavalière</td><td class="was">France · Paris</td><td>Проверьте город: Cavalière на побережье Var, не в Париже</td></tr>
+          <tr><td>Château de la Messardière</td><td class="was">Mountains, Lakeside</td><td>Проверьте теги: отель в Сен-Тропе, у моря</td></tr>
+          <tr><td>Все названия</td><td class="was">ЧАСТЬ КАПСОМ, Часть обычно</td><td>Один стиль для всех, капс задаётся дизайном</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+</body></html>

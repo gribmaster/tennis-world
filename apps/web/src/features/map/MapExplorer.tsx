@@ -10,9 +10,12 @@ import {
   EMPTY_COURT_FILTER_STATE,
   countActiveFilters,
   narrowCourts,
+  toggleFilterValue,
+  type CourtFilterOption,
   type CourtFilterState,
 } from '@/components/filters';
 import { MapSearchBar } from './MapSearchBar';
+import { MapTagChips } from './MapTagChips';
 import { MapPreviewPanel } from './MapPreviewPanel';
 import { MapExpandedModal } from './MapExpandedModal';
 import { MapCourtGrid } from './MapCourtGrid';
@@ -39,11 +42,12 @@ import { computeCourtCounters } from './court-counters';
 // import @tennis/mock-data. The whole filter state can still be SEEDED from the URL via
 // `initialFilters` (Feature 76/Task 54) — unchanged by this task.
 //
-// GUEST MAP GATE (`REDESIGN_V3_PLAN.md` decision 3): a signed-out visitor never gets a
-// live map anywhere on this screen — not in the preview panel, not in a modal (the
-// modal cannot even open without a map to show). This is a UX gate, not a security
-// boundary: `courts.list()` is a public endpoint and approximate geo already reaches a
-// guest's page payload; see MapPreviewPanel's own header.
+// GUEST MAP GATE (`REDESIGN_V3_PLAN.md` decision 3; superseded by TASK_93 item 3's
+// screen-level gate — `app/courts/page.tsx` now renders `CourtsGuestGate` instead of
+// this component at all for a signed-out visitor, so `signedIn` is always `true` in
+// practice here today). `MapPreviewPanel`'s own `!signedIn` branch is left in place —
+// see that file's header — this component simply never reaches it with `signedIn`
+// false any more.
 //
 // SAVED STATE IS LIFTED HERE (not read fresh from the `savedCourtIds` prop by each
 // card): the court grid is filtered client-side, so cards unmount/remount as the user
@@ -82,42 +86,14 @@ export interface MapExplorerProps {
   savedCourtIds: string[];
 }
 
-function LockGlyph({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </svg>
-  );
-}
-
 /**
- * The link line under the <h1> (TASK_89): a guest always sees the sign-in prompt;
- * otherwise "Unlock the map →" shows only while at least one locked court is in the
- * current (filtered) view — the counters line above the grid already carries the
- * "everything here is open" case, so this renders nothing then.
+ * The link line under the <h1> (TASK_89, guest branch removed TASK_93 item 3 — a
+ * guest never reaches this screen any more, see `CourtsGuestGate`): "Unlock the
+ * map →" shows only while at least one locked court is in the current (filtered)
+ * view — the counters line above the grid already carries the "everything here is
+ * open" case, so this renders nothing then.
  */
-function HeadingLink({ signedIn, hasLockedInView }: { signedIn: boolean; hasLockedInView: boolean }) {
-  if (!signedIn) {
-    return (
-      <PendingLink
-        href="/signin?redirectTo=/courts"
-        className="mt-2 inline-flex items-center gap-1 text-[13px] text-ink underline md:text-[14px]"
-      >
-        <LockGlyph className="h-[10px] w-[10px] md:h-[11px] md:w-[11px]" />
-        Sign in to unlock the map →
-      </PendingLink>
-    );
-  }
+function HeadingLink({ hasLockedInView }: { hasLockedInView: boolean }) {
   if (hasLockedInView) {
     return (
       <PaywallTrigger
@@ -215,6 +191,12 @@ export function MapExplorer({
     setFilters((prev) => ({ ...prev, q }));
   }, []);
 
+  /** A quick tag chip (item 14) toggles the SAME state the FilterSheet edits, so the
+   *  two stay in sync and the sheet's active-count dot stays correct. */
+  const handleToggleTagChip = useCallback((option: CourtFilterOption) => {
+    setFilters((prev) => toggleFilterValue(prev, option.key, option.value));
+  }, []);
+
   const handleApplyFilters = useCallback((next: CourtFilterState) => {
     setFilters(next);
     setSheetOpen(false);
@@ -244,9 +226,16 @@ export function MapExplorer({
   return (
     <>
       <PageContainer className="pt-8 pb-[72px] md:pt-11">
-        <div className="grid grid-cols-[1fr_148px] items-start gap-x-[14px] md:grid-cols-[1fr_380px] md:gap-x-8">
-          {/* Row: search (mobile: spans both cols, first; desktop: col 2, bottom-aligned) */}
-          <div className="col-span-2 row-start-1 pt-4 md:col-span-1 md:col-start-2 md:row-start-1 md:self-end md:pt-0 mb-4">
+        {/* TASK_93 item 9: two EQUAL columns at every width now (was `1fr_148px` /
+            `1fr_380px`) — search (+ the quick tag chips, item 14) spans both columns on
+            top; below it, mobile keeps a small heading/map row (now genuinely 50/50,
+            was a flexible column beside a fixed 148px one) with the list stacked under
+            it full-width, while at md+ the map instead SPANS the heading row AND the
+            list row (`md:row-span-2`), becoming one tall sticky panel beside the whole
+            left (list) column — "list left, map right", each ~50% of the page. */}
+        <div className="grid grid-cols-2 items-start gap-x-[14px] md:gap-x-8">
+          {/* Row 1: search + quick tag chips, full width at every size. */}
+          <div className="col-span-2 row-start-1 pt-4 mb-4">
             <MapSearchBar
               query={filters.q}
               onQueryChange={handleQueryChange}
@@ -254,28 +243,38 @@ export function MapExplorer({
               activeCount={activeCount}
               sheetOpen={sheetOpen}
             />
+            <div className="mt-3">
+              <MapTagChips courts={courts} state={filters} onToggle={handleToggleTagChip} />
+            </div>
           </div>
 
-          {/* Heading + link line (mobile: col 1, row 2; desktop: col 1, row 1, bottom-aligned) */}
-          <div className="col-start-1 row-start-2 pt-[22px] md:row-start-1 md:self-end md:pt-0 md:mb-4">
+          {/* Row 2, col 1: heading + link line, every size. */}
+          <div className="col-start-1 row-start-2 pt-[22px]">
             <h1 className="serif text-[30px] font-normal leading-[1.08] text-ink md:text-[44px] md:leading-[1.1]">
-              {!signedIn ? 'Sign in to view the map' : `${count} ${count === 1 ? 'Court' : 'Courts'}`}
+              {count} {count === 1 ? 'Court' : 'Courts'}
             </h1>
-            <HeadingLink signedIn={signedIn} hasLockedInView={counters.locked > 0} />
+            <HeadingLink hasLockedInView={counters.locked > 0} />
+            {/* Mobile-only caption (item 9) — the map beside this row is still just a
+                preview at this size; the full interactive map opens in the modal. */}
+            <p className="mt-1.5 text-[11px] text-stone md:hidden">Tap to expand map</p>
           </div>
 
-          {/* Map slot (mobile: col 2, same row as heading; desktop: col 2, row 2, sticky) */}
-          <div className="col-start-2 row-start-2 md:self-start md:sticky md:top-[calc(var(--nav-offset)+16px)]">
+          {/* Map slot: row 2 col 2 at mobile (a 50/50 row beside the heading); at md+ it
+              spans rows 2–3 so the SAME panel becomes one tall sticky column beside the
+              list (TASK_93 item 9). No engine change — CourtMap and MapPreviewPanel
+              internals are untouched; only this wrapper's size/position classes move. */}
+          <div className="col-start-2 row-start-2 md:row-span-2 md:self-start md:sticky md:top-[calc(var(--nav-offset)+16px)]">
             <MapPreviewPanel
               signedIn={signedIn}
               markers={visibleMarkers}
               onOpen={() => setMapOpen(true)}
-              className="h-[140px] w-[148px] shadow-[0_2px_14px_rgba(15,15,15,0.12)] md:h-[460px] md:w-[380px] md:shadow-[0_4px_20px_rgba(15,15,15,0.12)]"
+              className="h-[150px] w-full shadow-[0_2px_14px_rgba(15,15,15,0.12)] md:h-[calc(100vh-var(--nav-offset)-48px)] md:min-h-[420px] md:shadow-[0_4px_20px_rgba(15,15,15,0.12)]"
             />
           </div>
 
-          {/* Card list (mobile: spans both cols; desktop: col 1, row 2) */}
-          <div className="col-span-2 row-start-3 pt-[22px] md:col-span-1 md:col-start-1 md:row-start-2 md:pt-0">
+          {/* Row 3, col 1: the card list — full width at mobile (under the heading/map
+              row), col 1 only at md+ (beside the now-tall map). */}
+          <div className="col-span-2 row-start-3 pt-[22px] md:col-span-1 md:col-start-1">
             {activeEdition ? <EditionFilterChip name={activeEdition.name} /> : null}
             <CourtCounters open={counters.open} locked={counters.locked} />
             <MapCourtGrid

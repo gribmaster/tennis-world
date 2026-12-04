@@ -39,8 +39,9 @@ import type { CourtImageDTO } from '@tennis/contracts';
 //     level up. That is what lets ONE piece of markup serve both the mobile "stack in
 //     DOM order inside a card" layout and the desktop "scatter into named grid cells"
 //     layout without duplicating any of it.
-//   • The sticky docked footer bar is GONE. Mobile gets a floating glass action pill
-//     (`sticky`, not `fixed` — CLAUDE.md §4 rule 4); desktop gets a plain inline action
+//   • The sticky docked footer bar is GONE. Mobile gets a floating dark action pill
+//     (`sticky`, not `fixed` — CLAUDE.md §4 rule 4; restyled from a light glass pill to
+//     one solid `bg-ink` block by TASK_93 item 13); desktop gets a plain inline action
 //     row inside the info panel. Both are built HERE (not by page.tsx) because both need
 //     the shared `saveState`. The two rows want different SHAPES from the same
 //     `primaryAction` element (mobile: `rounded-pill`/48px; desktop: the plain square
@@ -85,13 +86,15 @@ function PinGlyph() {
 
 // Desktop action-row circle: 52px, `bg-paper`, a 1px `rgba(184,184,182,0.4)` border
 // (TASK_59 desktop spec — NOT `.btn-secondary`'s solid ink border, which reads much
-// heavier against the ivory page than the prototype's hairline-mist ring).
+// heavier against the ivory page than the prototype's hairline-mist ring). Unchanged by
+// TASK_93 item 13 — only the mobile bar goes dark.
 const DESKTOP_CIRCLE =
   'grid h-[52px] w-[52px] shrink-0 place-items-center rounded-pill border border-[rgba(184,184,182,0.4)] bg-paper text-ink transition-colors hover:bg-bone';
 
-// Mobile floating-bar circle: 48px, `bg-ink/5`, no border (TASK_59 mobile spec).
+// Mobile floating-bar circle (TASK_93 item 13 — restyled light-on-dark for the new
+// `bg-ink` bar; was `bg-ink/5 text-ink` on the old light glass pill).
 const MOBILE_CIRCLE =
-  'grid h-12 w-12 shrink-0 place-items-center rounded-pill bg-ink/5 text-ink transition-colors hover:bg-ink/10';
+  'grid h-12 w-12 shrink-0 place-items-center rounded-pill bg-paper/10 text-paper transition-colors hover:bg-paper/20';
 
 export interface CourtDetailShellProps {
   /** Gallery slides (CourtDTO.images) — resolved inside the provider. */
@@ -203,16 +206,22 @@ export function CourtDetailShell({
   // The name the CONTROLS announce. Falls back to the real name, so the unlocked page is
   // byte-identical to Feature 78.
   const displayName = courtLabel ?? courtName;
-  // ONE save state, every heart instance. See the header note.
+  // ONE save state, every heart instance. See the header note. Desktop keeps `text-ink`
+  // (the circle's own background is light); mobile now sits on the dark TASK_93 item 13
+  // bar, so its unsaved color is `text-paper` instead — either way the SAVED color is
+  // the same `text-saved`.
   const saveState = useCourtSaveState({ courtId, courtSlug, initialSaved, signedIn });
   const heartColor = saveState.saved && signedIn ? 'text-saved' : 'text-ink';
+  const mobileHeartColor = saveState.saved && signedIn ? 'text-saved' : 'text-paper';
 
-  // The default primary action (the unlocked reading's own "Get directions" control,
-  // built here so it can take `extraClassName` directly — unlike `primaryAction`, which
+  // The default primary action (the unlocked reading's own directions control, built
+  // here so it can take `extraClassName` directly — unlike `primaryAction`, which
   // arrives from page.tsx as a fixed element, this one is only ever constructed on the
-  // client, so a function is fine for it).
+  // client, so a function is fine for it). Labelled "Route" (TASK_93 item 13 — was "Get
+  // directions"); this label is SHARED by both the mobile bar and the desktop row below,
+  // so the desktop row's text changes along with it even though its colors don't.
   function defaultPrimaryAction(extraClassName: string): ReactNode {
-    const className = ['btn btn-primary justify-center gap-2', extraClassName]
+    const className = ['btn btn-primary justify-center gap-2 whitespace-nowrap', extraClassName]
       .filter(Boolean)
       .join(' ');
 
@@ -220,14 +229,14 @@ export function CourtDetailShell({
       // Entitled viewer: the REAL server-built deep link, opened in a new tab.
       <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className={className}>
         <PinGlyph />
-        Get directions
+        Route
       </a>
     ) : (
       // Unlocked court with no exact-location fetch, or mock mode — inert placeholder,
       // exactly as before this redesign.
       <a href="#" className={className}>
         <PinGlyph />
-        Get directions
+        Route
       </a>
     );
   }
@@ -321,16 +330,21 @@ export function CourtDetailShell({
         </div>
       </div>
 
-      {/* Floating glass action bar (TASK_59), mobile only — replaces the old docked
-          sticky footer. `sticky`, NOT `fixed`: a fixed bar would pin itself over the
-          shared site Footer that AppShell renders after this subtree, which only AppShell
-          could reserve space for — CLAUDE.md §4 rule 4 stays untouched. Safe-area padding
-          so it still clears the iOS home indicator. */}
+      {/* Mobile action bar (TASK_59; restyled to one dark block by TASK_93 item 13) —
+          replaces the old docked sticky footer. `sticky`, NOT `fixed`: a fixed bar would
+          pin itself over the shared site Footer that AppShell renders after this
+          subtree, which only AppShell could reserve space for — CLAUDE.md §4 rule 4
+          stays untouched. Safe-area padding so it still clears the iOS home indicator.
+          Raised from `bottom-[18px]` to `bottom-[28px]` (item 13). LOCKED gets only the
+          primary button + the heart — no share, no add-to-list (item 12); UNLOCKED keeps
+          all three trailing controls, now light-on-dark (`MOBILE_CIRCLE`). */}
       <div
-        className="glass-surface sticky bottom-[18px] z-30 mx-4 flex items-center gap-2 rounded-pill p-[7px] pb-[calc(7px+env(safe-area-inset-bottom))] shadow-[0_16px_40px_rgba(15,15,15,0.18),0_2px_10px_rgba(15,15,15,0.08)] md:hidden"
+        className="sticky bottom-[28px] z-30 mx-4 flex items-center gap-2 rounded-pill bg-ink p-[7px] pb-[calc(7px+env(safe-area-inset-bottom))] shadow-[0_16px_40px_rgba(15,15,15,0.18),0_2px_10px_rgba(15,15,15,0.08)] md:hidden"
       >
         {buildPrimaryAction('flex-1 rounded-pill !h-12')}
-        <CourtDetailShareButton courtName={displayName} className={MOBILE_CIRCLE} />
+        {!locked ? (
+          <CourtDetailShareButton courtName={displayName} className={MOBILE_CIRCLE} />
+        ) : null}
         <CourtSaveButton
           courtId={courtId}
           courtSlug={courtSlug}
@@ -339,18 +353,20 @@ export function CourtDetailShell({
           state={saveState}
           presentation="icon"
           courtLabel={displayName}
-          className={[MOBILE_CIRCLE, heartColor].join(' ')}
+          className={[MOBILE_CIRCLE, mobileHeartColor].join(' ')}
         />
-        <SaveToCollectionMenu
-          courtId={courtId}
-          collections={collections}
-          initialMemberCollectionIds={memberCollectionIds}
-          signedIn={signedIn}
-          presentation="icon"
-          // Opens UPWARD — a downward menu from a bottom bar would fall off-screen.
-          menuPlacement="above"
-          className={MOBILE_CIRCLE}
-        />
+        {!locked ? (
+          <SaveToCollectionMenu
+            courtId={courtId}
+            collections={collections}
+            initialMemberCollectionIds={memberCollectionIds}
+            signedIn={signedIn}
+            presentation="icon"
+            // Opens UPWARD — a downward menu from a bottom bar would fall off-screen.
+            menuPlacement="above"
+            className={MOBILE_CIRCLE}
+          />
+        ) : null}
       </div>
     </CourtDetailGalleryProvider>
   );

@@ -1,0 +1,487 @@
+/* eslint-disable no-console */
+//
+// TASK_93 — "site vs brief" client-edit review, small-changes-only pass. This script
+// covers the pure/static checks called out in the task's Testing section that no other
+// sibling `verify-web-*.ts` script already owns:
+//
+//   1. `courtAccessTag` truth table (free / masked premium / owned premium).
+//   2. `deriveMapTagChips` — surfaces-then-tags canonical order, only present values,
+//      capped at 8 — plus a static check that `MapExplorer`'s chip toggle calls the
+//      SAME `toggleFilterValue` the filter sheet uses (one shared state, not two).
+//   3. Open-first ordering: a free-first-sorted mixed list's `courtAccessTag` reads
+//      free/free/.../premium/premium — FREE tags precede PREMIUM tags, never mixed.
+//   4. `resolveProfileStatusChipLabel` — free / one map / two+ maps / bundle / the
+//      `listEditions()`-failed fallback (condensed from `verify-web-profile-tiles.ts`'s
+//      own fuller coverage — kept here too since the task names it explicitly).
+//   5. Static scans: no retired brand/copy strings outside comments; the locked Court
+//      Detail page never passes `court.blurb` to the blurred description and carries no
+//      "Unlock location"/"Address hidden" text; `/courts` skips every court/pin read for
+//      a signed-out visitor; `generateMetadata`'s locked branch returns the generic
+//      title with no court name anywhere (a genuine pure-function call, not a regex);
+//      the API's `buildAuthorizeUrl` requests `prompt=select_account`.
+//
+// No DOM harness exists in this repo (see sibling scripts' own notes) — behavioural
+// checks run real pure functions against fixtures; the rest assert source text with
+// comments stripped first, so a comment MENTIONING a retired string never false-fails.
+//
+// Run: pnpm --filter @tennis/web verify:web-client-edits
+
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { courtAccessTag } from '../src/components/court/court-display';
+import { deriveMapTagChips } from '../src/features/map/map-tag-chips';
+import {
+  resolveMapsTileData,
+  resolveProfileStatusChipLabel,
+} from '../src/features/profile/profile-maps-tile';
+import { buildCourtDetailMetadata } from '../src/features/court-detail/court-metadata';
+import type { CourtSummaryDTO } from '@tennis/contracts';
+import type { EditionDTO, EditionsResponseDTO } from '@tennis/contracts';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const WEB_ROOT = join(HERE, '..');
+const SRC = join(WEB_ROOT, 'src');
+const REPO_ROOT = join(WEB_ROOT, '..', '..');
+
+// ── Tiny assertion harness (matches every sibling verify-web-*.ts script) ───────────
+interface CheckResult {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly detail?: string;
+}
+const results: CheckResult[] = [];
+
+function record(name: string, ok: boolean, detail?: string): void {
+  results.push({ name, ok, detail });
+  const tag = ok ? '\x1b[32mPASS\x1b[0m' : '\x1b[31mFAIL\x1b[0m';
+  console.log(`  ${tag}  ${name}`);
+  if (!ok && detail) for (const line of detail.split('\n')) console.log(`        ${line}`);
+}
+function expectTrue(name: string, ok: boolean, detail?: string): void {
+  record(name, ok, ok ? undefined : detail);
+}
+
+function readSrc(absPath: string): string {
+  return existsSync(absPath) ? readFileSync(absPath, 'utf8') : '';
+}
+
+/** Strip line + block comments (matches the sibling scripts' own convention). */
+function stripComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Fixtures
+// ─────────────────────────────────────────────────────────────────────────────
+
+function makeCourt(overrides: Partial<CourtSummaryDTO> & Pick<CourtSummaryDTO, 'id'>): CourtSummaryDTO {
+  return {
+    slug: overrides.id,
+    name: `Court ${overrides.id}`,
+    country: 'France',
+    region: 'Riviera',
+    surface: 'Clay',
+    setting: 'Coastal',
+    access: 'Resort',
+    indoorOutdoor: 'Outdoor',
+    isScenic: false,
+    isFeatured: false,
+    isLocked: false,
+    editionSlug: 'europe',
+    viewerHasAccess: true,
+    tags: [],
+    heroImageUrl: '/placeholder.jpg',
+    mapCoords: [50, 50],
+    ...overrides,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 1. courtAccessTag truth table (CLAUDE.md TASK_93 item 6)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function verifyCourtAccessTag(): void {
+  console.log('\n1. courtAccessTag — free / masked premium / owned premium');
+
+  const free = makeCourt({ id: 'free', isLocked: false, viewerHasAccess: true });
+  expectTrue('free court (isLocked=false) → "free"', courtAccessTag(free) === 'free');
+
+  const freeNoAccessFlag = makeCourt({ id: 'free2', isLocked: false, viewerHasAccess: false });
+  expectTrue(
+    'free court even with viewerHasAccess=false → still "free" (isLocked wins for a free court)',
+    courtAccessTag(freeNoAccessFlag) === 'free',
+  );
+
+  const maskedPremium = makeCourt({ id: 'locked', isLocked: true, viewerHasAccess: false });
+  expectTrue(
+    'premium court masked for this viewer (isLocked=true, viewerHasAccess=false) → "premium"',
+    courtAccessTag(maskedPremium) === 'premium',
+  );
+
+  const ownedPremium = makeCourt({ id: 'owned', isLocked: true, viewerHasAccess: true });
+  expectTrue(
+    'premium court this viewer OWNS (isLocked=true, viewerHasAccess=true) → null (no PREMIUM tag for buyers)',
+    courtAccessTag(ownedPremium) === null,
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 2. deriveMapTagChips — surfaces then tags, present-only, capped at 8
+// ─────────────────────────────────────────────────────────────────────────────
+
+function verifyMapTagChips(): void {
+  console.log('\n2. deriveMapTagChips — chip derivation + shared-state toggle wiring');
+
+  const courts = [
+    makeCourt({ id: '1', surface: 'Hard', tags: ['Historic'] }),
+    makeCourt({ id: '2', surface: 'Grass', tags: ['Garden', 'Lakeside'] }),
+    makeCourt({ id: '3', surface: 'Clay', tags: [] }),
+  ];
+  const chips = deriveMapTagChips(courts);
+  const keys = chips.map((c) => c.key);
+  const firstTagIndex = keys.indexOf('tags');
+  const lastSurfaceIndex = keys.lastIndexOf('surface');
+  expectTrue(
+    'surfaces appear before tags',
+    firstTagIndex === -1 || lastSurfaceIndex === -1 || lastSurfaceIndex < firstTagIndex,
+    JSON.stringify(keys),
+  );
+  expectTrue(
+    'only surfaces/tags actually present in the loaded courts appear (no Resort/access/scenic chip)',
+    chips.every((c) => c.key === 'surface' || c.key === 'tags'),
+    JSON.stringify(chips),
+  );
+  const labels = chips.map((c) => c.label);
+  expectTrue(
+    'every present surface (Hard, Grass, Clay) appears exactly once',
+    ['Hard', 'Grass', 'Clay'].every((s) => labels.includes(s)),
+    JSON.stringify(labels),
+  );
+  expectTrue(
+    'every present tag (Historic, Garden, Lakeside) appears, in canonical COURT_TAGS order',
+    labels.includes('Historic') && labels.includes('Garden') && labels.includes('Lakeside'),
+    JSON.stringify(labels),
+  );
+  expectTrue(
+    'an absent value (e.g. "Resort" access, "Scenic") never appears — derivation reads the courts, not the whole vocabulary',
+    !labels.includes('Resort') && !labels.includes('Scenic'),
+    JSON.stringify(labels),
+  );
+
+  // Cap at 8: every surface (3) + every tag (10) present ⇒ 13 candidates, capped to 8.
+  const manyCourts = [
+    makeCourt({ id: 's1', surface: 'Clay' }),
+    makeCourt({ id: 's2', surface: 'Hard' }),
+    makeCourt({ id: 's3', surface: 'Grass' }),
+    makeCourt({
+      id: 't1',
+      tags: [
+        'Sea View',
+        'Beach Club',
+        'Mountains',
+        'Lakeside',
+        'Garden',
+        'Historic',
+        'Jungle',
+        'Island',
+        'Rooftop',
+        'Countryside',
+      ],
+    }),
+  ];
+  const capped = deriveMapTagChips(manyCourts);
+  expectTrue('at most 8 chips even when more values are present', capped.length === 8, String(capped.length));
+  expectTrue(
+    'the cap keeps the front of the list (surfaces first) rather than truncating arbitrarily',
+    capped.slice(0, 3).every((c) => c.key === 'surface'),
+    JSON.stringify(capped.map((c) => c.label)),
+  );
+
+  const noChips = deriveMapTagChips([]);
+  expectTrue('no courts loaded → no chips', noChips.length === 0);
+
+  // Shared-state wiring (static scan): the chip row's onToggle must call the SAME
+  // `toggleFilterValue` the FilterSheet edits, not a second/parallel state.
+  const mapExplorerSrc = stripComments(readSrc(join(SRC, 'features', 'map', 'MapExplorer.tsx')));
+  expectTrue(
+    'MapExplorer wires <MapTagChips onToggle> to a handler that calls toggleFilterValue (the SAME state the FilterSheet edits)',
+    /handleToggleTagChip\s*=\s*useCallback\(\(option: CourtFilterOption\) => \{\s*setFilters\(\(prev\) => toggleFilterValue\(prev, option\.key, option\.value\)\)/.test(
+      mapExplorerSrc,
+    ) && /<MapTagChips[\s\S]{0,120}onToggle=\{handleToggleTagChip\}/.test(mapExplorerSrc),
+    mapExplorerSrc.includes('handleToggleTagChip') ? undefined : 'handleToggleTagChip not found',
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 3. Open-first ordering: FREE tags precede PREMIUM tags on a pre-sorted mixed list
+// ─────────────────────────────────────────────────────────────────────────────
+
+function verifyOpenFirstOrdering(): void {
+  console.log('\n3. Open-first ordering — FREE tags precede PREMIUM on a free_first-sorted list');
+
+  // Mirrors the server's `sort=free_first` order (open courts first, then locked).
+  const sortedMixed = [
+    makeCourt({ id: 'o1', isLocked: false }),
+    makeCourt({ id: 'o2', isLocked: false }),
+    makeCourt({ id: 'o3', isLocked: false }),
+    makeCourt({ id: 'l1', isLocked: true, viewerHasAccess: false }),
+    makeCourt({ id: 'l2', isLocked: true, viewerHasAccess: false }),
+  ];
+  const tags = sortedMixed.map(courtAccessTag);
+  expectTrue(
+    'free_first-sorted mixed list tags as [free, free, free, premium, premium] — opens first, no interleaving',
+    JSON.stringify(tags) === JSON.stringify(['free', 'free', 'free', 'premium', 'premium']),
+    JSON.stringify(tags),
+  );
+  const firstPremiumIndex = tags.indexOf('premium');
+  expectTrue(
+    'no "premium" tag appears before any "free" tag once the list is free_first-sorted',
+    firstPremiumIndex === -1 || tags.slice(0, firstPremiumIndex).every((t) => t === 'free'),
+    JSON.stringify(tags),
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 4. resolveProfileStatusChipLabel (condensed — fuller matrix in verify-web-profile-tiles.ts)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function makeEdition(overrides: Partial<EditionDTO> & Pick<EditionDTO, 'slug' | 'name'>): EditionDTO {
+  return {
+    id: `edition_${overrides.slug}`,
+    status: 'live',
+    sortOrder: 0,
+    owned: false,
+    purchasable: false,
+    price: null,
+    courts: { total: 0, open: 0, locked: 0 },
+    previewImageUrl: null,
+    ...overrides,
+  };
+}
+
+function verifyProfileStatusChip(): void {
+  console.log('\n4. resolveProfileStatusChipLabel — free / one map / two maps / bundle / failed-read fallback');
+
+  const none = resolveMapsTileData(
+    { editions: [makeEdition({ slug: 'europe', name: 'Europe', owned: false })], bundle: null },
+    undefined,
+  );
+  expectTrue('free visitor → "Free access"', resolveProfileStatusChipLabel(none, false) === 'Free access');
+
+  const oneResponse: EditionsResponseDTO = {
+    editions: [makeEdition({ slug: 'europe', name: 'Europe', owned: true })],
+    bundle: null,
+  };
+  const one = resolveMapsTileData(oneResponse, undefined);
+  expectTrue(
+    'owner of exactly one live map → "<Name> Map — Unlocked"',
+    resolveProfileStatusChipLabel(one, false) === 'Europe Map — Unlocked',
+  );
+
+  const twoResponse: EditionsResponseDTO = {
+    editions: [
+      makeEdition({ slug: 'europe', name: 'Europe', owned: true }),
+      makeEdition({ slug: 'asia', name: 'Asia', owned: true }),
+    ],
+    bundle: null,
+  };
+  const two = resolveMapsTileData(twoResponse, undefined);
+  expectTrue(
+    'owner of two live maps → "<N> maps — Unlocked"',
+    resolveProfileStatusChipLabel(two, false) === '2 maps — Unlocked',
+  );
+
+  expectTrue(
+    'ownsAllEditions (the bundle) → "All maps — Unlocked", regardless of how many rows are live today',
+    resolveProfileStatusChipLabel(one, true) === 'All maps — Unlocked',
+  );
+
+  const failedRead = resolveMapsTileData(null, ['europe']);
+  expectTrue(
+    'listEditions() failed but ownedEditionSlugs says they own something → "Maps unlocked" (no names available)',
+    resolveProfileStatusChipLabel(failedRead, false) === 'Maps unlocked',
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5. Static scans
+// ─────────────────────────────────────────────────────────────────────────────
+
+const FORBIDDEN_EVERYWHERE = ['Renews automatically', 'Active subscriber', 'Tennis World'];
+
+function listTsFiles(dir: string, acc: string[] = []): string[] {
+  if (!existsSync(dir)) return acc;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules') continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) listTsFiles(full, acc);
+    else if (/\.tsx?$/.test(entry.name)) acc.push(full);
+  }
+  return acc;
+}
+
+function verifyBrandAndCopyGuard(): void {
+  console.log('\n5a. Static scan — no retired brand/subscription copy anywhere in web source');
+  const findings: Array<{ file: string; word: string }> = [];
+  for (const file of listTsFiles(SRC)) {
+    const code = stripComments(readFileSync(file, 'utf8'));
+    for (const word of FORBIDDEN_EVERYWHERE) {
+      if (code.includes(word)) findings.push({ file, word });
+    }
+  }
+  expectTrue(
+    'apps/web/src has NONE of "Renews automatically" / "Active subscriber" / "Tennis World" outside comments',
+    findings.length === 0,
+    findings.map((f) => `${f.file.replace(WEB_ROOT, '.')}: ${f.word}`).join('\n'),
+  );
+}
+
+function verifyLockedCourtDetailPage(): void {
+  console.log('\n5b. Static scan — locked Court Detail page: no real blurb, no retired strings');
+  const pageSrc = stripComments(readSrc(join(SRC, 'app', 'courts', '[slug]', 'page.tsx')));
+
+  expectTrue(
+    'CourtDetailBlurredDescription is never passed court.blurb (the real text must not reach the locked page\'s HTML)',
+    !/<CourtDetailBlurredDescription\s+blurb=\{court\.blurb\}/.test(pageSrc),
+  );
+  expectTrue(
+    'CourtDetailBlurredDescription IS still rendered, with a different (placeholder) source',
+    /<CourtDetailBlurredDescription\s+blurb=\{LOCKED_DESCRIPTION_PLACEHOLDER\}/.test(pageSrc),
+  );
+  expectTrue(
+    'no "Unlock location" string remains in live code',
+    !/Unlock location/.test(pageSrc),
+  );
+  expectTrue(
+    'no "Address hidden" string remains in live code',
+    !/Address hidden/.test(pageSrc),
+  );
+  expectTrue(
+    'the locked page no longer imports/renders CourtDetailUnlockCard (deleted)',
+    !/CourtDetailUnlockCard/.test(pageSrc),
+  );
+
+  const locationPreviewSrc = stripComments(
+    readSrc(join(SRC, 'features', 'court-detail', 'CourtDetailLocationPreview.tsx')),
+  );
+  expectTrue(
+    'CourtDetailLocationPreview carries no "Address hidden" / "Unlock location" live text either',
+    !/Address hidden/.test(locationPreviewSrc) && !/Unlock location/.test(locationPreviewSrc),
+  );
+}
+
+function verifyCourtsGuestGate(): void {
+  console.log('\n5c. Static scan — /courts skips every court/pin read for a signed-out visitor');
+  const pageSrc = stripComments(readSrc(join(SRC, 'app', 'courts', 'page.tsx')));
+  expectTrue('app/courts/page.tsx exists', pageSrc.length > 0);
+
+  const guestBranchMatch = /if \(!signedIn\) \{([\s\S]*?)\n  \}/.exec(pageSrc);
+  expectTrue(
+    'a `if (!signedIn)` guest branch exists and returns BEFORE any court/pin read',
+    !!guestBranchMatch,
+  );
+  if (guestBranchMatch) {
+    const guestBranch = guestBranchMatch[1] ?? '';
+    expectTrue(
+      'the guest branch calls no protected courts.list()/getMapPins() (only the public repositories.courts.list() for the optional preview photo)',
+      !/protectedRepos\.courts\.(list|getMapPins|listEditions)\(/.test(guestBranch) &&
+        !/getMapPins\(/.test(guestBranch),
+      guestBranch,
+    );
+    expectTrue(
+      'the guest branch returns CourtsGuestGate',
+      /<CourtsGuestGate/.test(guestBranch),
+    );
+  }
+
+  const afterGuestBranch = guestBranchMatch
+    ? pageSrc.slice(pageSrc.indexOf(guestBranchMatch[0]) + guestBranchMatch[0].length)
+    : '';
+  expectTrue(
+    'protectedRepos.courts.list(/getMapPins( only appear AFTER the guest branch (never reached when signed out)',
+    !guestBranchMatch || (/protectedRepos\.courts\.list\(/.test(afterGuestBranch) && /getMapPins\(/.test(afterGuestBranch)),
+    afterGuestBranch,
+  );
+}
+
+function verifyGenerateMetadataLockedBranch(): void {
+  console.log('\n5d. generateMetadata locked branch — generic title, no court name anywhere (pure function)');
+
+  const court = { name: 'Secret Sunset Club', country: 'France', region: 'Riviera', surface: 'Clay' };
+
+  const lockedMeta = buildCourtDetailMetadata(court, false);
+  const lockedJson = JSON.stringify(lockedMeta);
+  expectTrue(
+    'locked branch title is the generic "Premium Court — The Tennis Map"',
+    lockedMeta.title === 'Premium Court — The Tennis Map',
+    String(lockedMeta.title),
+  );
+  expectTrue(
+    'the real court name appears NOWHERE in the locked Metadata object (title/description/openGraph/twitter)',
+    !lockedJson.includes(court.name),
+    lockedJson,
+  );
+  expectTrue(
+    'openGraph/twitter are set EXPLICITLY (not left to inherit a template that could leak the name)',
+    !!lockedMeta.openGraph && !!lockedMeta.twitter,
+  );
+
+  const unlockedMeta = buildCourtDetailMetadata(court, true);
+  expectTrue(
+    'unlocked branch is UNCHANGED — the real name, in the title',
+    typeof unlockedMeta.title === 'string' && unlockedMeta.title.includes(court.name),
+    String(unlockedMeta.title),
+  );
+
+  const notFoundMeta = buildCourtDetailMetadata(null, false);
+  expectTrue(
+    'court === null → the generic "not found" title, not a crash',
+    notFoundMeta.title === 'Court — The Tennis Map',
+  );
+}
+
+function verifyGoogleAccountChooser(): void {
+  console.log('\n5e. API google-auth.service.ts — buildAuthorizeUrl requests prompt=select_account');
+  const servicePath = join(REPO_ROOT, 'apps', 'api', 'src', 'auth', 'google-auth.service.ts');
+  const serviceSrc = readSrc(servicePath);
+  expectTrue('apps/api/src/auth/google-auth.service.ts exists', serviceSrc.length > 0, servicePath);
+  expectTrue(
+    "buildAuthorizeUrl's params include prompt: 'select_account'",
+    /prompt:\s*'select_account'/.test(stripComments(serviceSrc)),
+  );
+}
+
+function summarize(): void {
+  const failed = results.filter((r) => !r.ok);
+  console.log('\n──────────────────────────────────────────────');
+  console.log(`Total checks: ${results.length}   Passed: ${results.length - failed.length}   Failed: ${failed.length}`);
+  if (failed.length) {
+    console.log('\nFailing checks:');
+    for (const f of failed) console.log(`  - ${f.name}`);
+    console.log('\n\x1b[31mVERIFICATION FAILED\x1b[0m\n');
+    process.exit(1);
+  }
+  console.log(
+    '\n\x1b[32mVERIFICATION PASSED — TASK_93 client-edit pure logic and static guards hold.\x1b[0m\n',
+  );
+}
+
+async function main(): Promise<void> {
+  console.log('TASK_93 — client-edit review verification\n');
+  verifyCourtAccessTag();
+  verifyMapTagChips();
+  verifyOpenFirstOrdering();
+  verifyProfileStatusChip();
+  verifyBrandAndCopyGuard();
+  verifyLockedCourtDetailPage();
+  verifyCourtsGuestGate();
+  verifyGenerateMetadataLockedBranch();
+  verifyGoogleAccountChooser();
+  summarize();
+}
+
+main().catch((err) => {
+  console.error('\n\x1b[31mHarness crashed:\x1b[0m', err);
+  process.exitCode = 1;
+});

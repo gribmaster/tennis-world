@@ -15,9 +15,9 @@ import { getViewerAuthState } from '@/lib/session.server';
 // below the fixed 72px header rather than under a transparent header.
 
 export const metadata: Metadata = {
-  title: 'About — Tennis World',
+  title: 'About — The Tennis Map',
   description:
-    'Tennis World is a curated atlas of the world’s most beautiful tennis courts — a guide to atmosphere, light, and place.',
+    'The Tennis Map is a curated atlas of the world’s most beautiful tennis courts — a guide to atmosphere, light, and place.',
 };
 
 export default async function AboutRoute() {

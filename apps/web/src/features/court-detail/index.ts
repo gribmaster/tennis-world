@@ -69,4 +69,6 @@ export type { ReviewCopy } from './review-copy';
 export { CourtDetailBlurredDescription } from './CourtDetailBlurredDescription';
 export type { CourtDetailBlurredDescriptionProps } from './CourtDetailBlurredDescription';
 
-export { CourtDetailUnlockCard } from './CourtDetailUnlockCard';
+// TASK_93 item 14: the pure Metadata-shaping function `generateMetadata` uses.
+export { buildCourtDetailMetadata } from './court-metadata';
+export type { CourtMetadataInput } from './court-metadata';

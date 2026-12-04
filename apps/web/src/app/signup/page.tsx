@@ -15,8 +15,8 @@ import { AuthLayout, SignUpForm } from '@/features/auth';
 // `useSearchParams`, which Next 15 requires under a Suspense boundary.
 
 export const metadata: Metadata = {
-  title: 'Sign Up — Tennis World',
-  description: 'Create a Tennis World account to save courts, build collections, and unlock the full atlas.',
+  title: 'Sign Up — The Tennis Map',
+  description: 'Create a Tennis Map account to save courts, build collections, and unlock the full atlas.',
 };
 
 export default function SignUpRoute() {

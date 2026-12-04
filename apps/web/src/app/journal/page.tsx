@@ -21,7 +21,7 @@ import { getViewerAuthState } from '@/lib/session.server';
 // transparent-header hero, so the header uses its standard solid bar + 72px offset.
 
 export const metadata: Metadata = {
-  title: 'Journal — Tennis World',
+  title: 'Journal — The Tennis Map',
   description: 'Reading, writing, and the world of tennis travel.',
 };
 

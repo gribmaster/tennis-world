@@ -35,7 +35,7 @@ import { getViewerAuthState } from '@/lib/session.server';
 // here too for the same reason/symmetry.
 
 export const metadata: Metadata = {
-  title: 'Confirming your purchase — Tennis World',
+  title: 'Confirming your purchase — The Tennis Map',
   description: 'Finishing unlocking your map after checkout.',
   // A transient post-checkout URL — don't index it.
   robots: { index: false, follow: false },

@@ -226,35 +226,15 @@ async function main(): Promise<void> {
     expectTrue('billing return route exists (src/app/billing/return/page.tsx)', existsSync(returnPage));
   }
 
-  // ── 5. ProfileHeader's cancellation label includes date AND time, with a safe fallback ──
-  // Regression guard for the "Cancels on {date}" ambiguity: a date-only label can show a
-  // different calendar day than Stripe's Customer Portal once the UTC `activeUntil` instant
-  // is converted to the browser's local time (e.g. Europe/Kyiv rolls late-UTC into the next
-  // day). We don't render React here (no DOM harness in this file) — we assert directly on
-  // the ProfileHeader source: it must format with both date and time parts, word the line as
-  // "Access until ..." (describing access expiry, not Stripe's calendar label), and fall back
-  // to a neutral message instead of ever rendering "Invalid Date".
-  {
-    const headerSrc = readRepoFile('apps/web/src/features/profile/ProfileHeader.tsx');
-    expectTrue(
-      'ProfileHeader formats activeUntil with Intl.DateTimeFormat including hour+minute',
-      /Intl\.DateTimeFormat/.test(headerSrc) &&
-        /hour:\s*['"]2-digit['"]/.test(headerSrc) &&
-        /minute:\s*['"]2-digit['"]/.test(headerSrc),
-    );
-    expectTrue(
-      'ProfileHeader uses browser locale (no hardcoded locale/timeZone arg)',
-      !/Intl\.DateTimeFormat\(\s*['"]/.test(headerSrc) && !/timeZone:/.test(headerSrc),
-    );
-    expectTrue(
-      'ProfileHeader words the line as "Access until ..." (not a bare Stripe-style date)',
-      /Access until/.test(headerSrc),
-    );
-    expectTrue(
-      'ProfileHeader falls back to a neutral message for missing/invalid activeUntil (never "Invalid Date")',
-      /Cancellation scheduled/.test(headerSrc) && !/Invalid Date/.test(headerSrc),
-    );
-  }
+  // ── 5. ProfileHeader's cancellation label — REMOVED (TASK_93 item 11) ───────────────
+  // This used to regression-guard the "Access until {date}" cancellation line's
+  // date+time formatting (a legacy `subscription`-kind entitlement's `activeUntil` /
+  // `cancelAtPeriodEnd`). TASK_93 item 11 removed that line from `ProfileHeader`
+  // entirely — it had no remaining source for any NEW purchase once TASK_87 stopped
+  // creating subscriptions — and replaced it with a status chip driven by real edition
+  // ownership (`resolveProfileStatusChipLabel`, covered by
+  // `verify:web-profile-tiles`). Nothing in this file replaces this check: it was
+  // Stripe-cancellation-specific, not a general billing-wiring guarantee.
 
   // ── Token-gated: return-page edition-ownership logic via /v1/me (no Stripe) ─────────
   console.log('\nToken-gated checks (/v1/me edition ownership — no Stripe)');

@@ -180,6 +180,11 @@ async function main(): Promise<void> {
         `Location: ${location}`,
       );
       record(
+        '4b. requests the Google account chooser (prompt=select_account, TASK_93 item 12)',
+        params?.get('prompt') === 'select_account',
+        `Location: ${location}`,
+      );
+      record(
         '5. state cookie set: httpOnly + Secure(dev=false) + SameSite=Lax + scoped path',
         !!stateCookie &&
           /HttpOnly/i.test(stateCookie.raw) &&

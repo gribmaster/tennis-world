@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
+import type { ReactNode } from 'react';
 import { AppShell, PageContainer } from '@/components/layout';
 import { navViewerFrom } from '@/components/layout/nav-items';
 import { PendingLink } from '@/components/navigation';
@@ -12,7 +14,7 @@ import { getViewerAuthState } from '@/lib/session.server';
 // edition (regional map) with real owned/purchasable state and its own checkout
 // button, via the same `EditionPurchaseList` the paywall modal uses. Also reached from
 // the Footer's "Unlock"/"What's included" links, Profile's "See maps"/"Your maps"
-// CTAs, and `CourtDetailUnlockCard`'s "See all maps" link.
+// CTAs, and the locked court-detail page's "Unlock the map" footer action.
 //
 // SERVER component and the ONLY repository boundary on the screen: `listEditions()` is
 // viewer-aware (TASK_86), so a signed-in owner sees their owned editions as "Unlocked"
@@ -20,13 +22,58 @@ import { getViewerAuthState } from '@/lib/session.server';
 // request-scoped repos (`getRepositoriesForRequest()`), not the cookie-less singleton.
 // A failed read degrades (TASK_89) rather than throwing — see below.
 //
+// TASK_93 item 10 additions (reference `img/membership_1.jpg`) — all driven off the
+// SAME `editionsResponse` read, never hardcoded: a hero photo + "<name> Map · <N>
+// courts" line for the first LIVE edition (omitted entirely if the read failed or no
+// edition is live yet), four icon benefit rows (`PAYWALL_COPY.benefits`, the same
+// source the paywall modal renders), a guest-only "Log in" line, and a closing
+// "Court hire is paid separately." line. Price rows, Unlock buttons, the bundle row
+// and the Terms/Privacy paragraph are unchanged.
+//
 // NOT `overHero` — a plain header band like the static legal/about pages, not a
 // full-bleed hero.
 
 export const metadata: Metadata = {
-  title: 'Membership — Tennis World',
+  title: 'Membership — The Tennis Map',
   description: 'One-time payment. No subscription. Unlock a map of tennis courts, once.',
 };
+
+function PinGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+      <circle cx="12" cy="10" r="3" />
+    </svg>
+  );
+}
+
+function CalendarGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M3 10h18M8 3v4M16 3v4" />
+    </svg>
+  );
+}
+
+function HeartGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M12 20.6s-7.5-4.6-9.8-9.1C.6 8 2.2 4.6 5.5 3.9c2-.4 3.9.5 5 2.1a5 5 0 0 1 5-2.1c3.3.7 4.9 4.1 3.3 7.6-2.3 4.5-9.8 9.1-9.8 9.1z" />
+    </svg>
+  );
+}
+
+function PlusCircleGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v8M8 12h8" />
+    </svg>
+  );
+}
+
+const BENEFIT_ICONS: ReactNode[] = [<PinGlyph key="pin" />, <CalendarGlyph key="cal" />, <HeartGlyph key="heart" />, <PlusCircleGlyph key="plus" />];
 
 export default async function MembershipPage() {
   const repositories = await getRepositoriesForRequest();
@@ -38,12 +85,34 @@ export default async function MembershipPage() {
     repositories.courts.listEditions().catch(() => null),
   ]);
 
+  // The first LIVE edition — feeds the optional hero photo + "<name> Map · <N> courts"
+  // line (item 10b). Omitted entirely (not faked) when the read failed or nothing is
+  // live yet.
+  const firstLiveEdition = editionsResponse?.editions.find((edition) => edition.status === 'live') ?? null;
+
   return (
     <AppShell viewer={navViewerFrom({ signedIn, isMember })}>
       <div className="border-b border-hairline bg-ivory px-[clamp(24px,6vw,80px)] py-[clamp(40px,6vw,80px)]">
         <div className="mx-auto max-w-[560px] text-center">
+          {firstLiveEdition?.previewImageUrl ? (
+            <div className="relative mx-auto mb-6 aspect-video w-full max-w-[420px] overflow-hidden rounded-[18px]">
+              <Image
+                src={firstLiveEdition.previewImageUrl}
+                alt=""
+                fill
+                sizes="420px"
+                className="object-cover"
+              />
+            </div>
+          ) : null}
+
           <p className="eyebrow text-gold">Maps</p>
           <h1 className="display-l mt-3 text-ink">Unlock the map.</h1>
+          {firstLiveEdition ? (
+            <p className="body-m mt-1.5 text-stone">
+              {firstLiveEdition.name} Map · {firstLiveEdition.courts.total} courts
+            </p>
+          ) : null}
           <p className="body-m mt-3 text-stone">One-time payment. No subscription.</p>
         </div>
       </div>
@@ -52,17 +121,33 @@ export default async function MembershipPage() {
         <div className="mx-auto max-w-[560px]">
           <EditionPurchaseList initialData={editionsResponse ?? undefined} showBundle />
 
-          <ul className="mt-10 flex flex-col gap-5">
-            {PAYWALL_COPY.benefits.map((benefit) => (
-              <li key={benefit.title} className="flex items-start gap-3">
-                <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-gold" />
-                <span>
-                  <span className="body-m block text-ink">{benefit.title}</span>
-                  <span className="body-s block text-stone">{benefit.subtitle}</span>
+          <ul className="mt-10 flex flex-col gap-4">
+            {PAYWALL_COPY.benefits.map((benefit, index) => (
+              <li key={benefit.title} className="flex items-center gap-3">
+                <span
+                  aria-hidden
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill bg-bone text-ink"
+                >
+                  {BENEFIT_ICONS[index] ?? null}
                 </span>
+                <span className="body-m text-ink">{benefit.title}</span>
               </li>
             ))}
           </ul>
+
+          {!signedIn ? (
+            <p className="mt-6 text-center text-[13px] text-stone">
+              Already have an account?{' '}
+              <PendingLink
+                href="/signin?redirectTo=/membership"
+                className="text-ink underline underline-offset-2 hover:text-ink/80"
+              >
+                Log in
+              </PendingLink>
+            </p>
+          ) : null}
+
+          <p className="mt-4 text-center text-[12px] text-stone">Court hire is paid separately.</p>
 
           <p className="mt-10 text-center text-[12px] text-stone">
             By purchasing a map you agree to our{' '}

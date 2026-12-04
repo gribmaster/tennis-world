@@ -26,18 +26,23 @@ import { PaywallTrigger } from '@/features/paywall';
 // `locked` and `exactLocation` are computed once at the page level (Feature 64); the
 // component never derives its own lock state.
 //
-// LAYOUT VARIANTS (Feature 78, resized by TASK_59). The redesigns changed only the
-// ARRANGEMENT, never the branching above:
-//   • `variant="v2"` — the two-column arrangement both v3 prototypes draw (mobile
-//     `CourtDetailScreen` ~line 745, desktop ~line 571): an equal-width map box on the
-//     left (100px tall mobile, 140px desktop — TASK_59), the location text and the
-//     directions button STACKED in the right column, `justify-between`. Feature 79 moved
-//     the LOCKED page onto this variant too, so both readings of Court Detail render the
-//     same block; only the strings and the directions control differ. TASK_59 also
-//     REMOVED the dark unlock card that used to sit beside the locked map at md+ (Task
-//     46) — it now lives in `CourtDetailShell`'s info panel / mobile-end slot instead
-//     (see that file), and the directions/"Unlock location" button is no longer hidden
-//     at md+: it shows at every size.
+// LAYOUT VARIANTS (Feature 78, resized by TASK_59, locked reading simplified by
+// TASK_93 item 12). The redesigns changed only the ARRANGEMENT, never the coordinate
+// branching above:
+//   • `variant="v2"`, UNLOCKED — the two-column arrangement both v3 prototypes draw
+//     (mobile `CourtDetailScreen` ~line 745, desktop ~line 571): an equal-width map box
+//     on the left (100px tall mobile, 140px desktop — TASK_59), the "Country · Region"
+//     line in the right column. TASK_93 item 13 removed the duplicate "Open in Maps"
+//     button that used to sit under that line — the action row/bar's "Route" control is
+//     now the one directions CTA for this screen.
+//   • `variant="v2"`, LOCKED — TASK_93 item 12 collapsed the old two-column arrangement
+//     (blurred map + "Address hidden" + a disabled "Unlock location" button) to ONE
+//     plain grey tile (the same gradient/overlay recipe `MapPreviewPanel`'s guest state
+//     uses) with a lock glyph and "Unlock to reveal" — no map, no address line, no
+//     button. The dark unlock card that used to sit beside this block (Task 46) was
+//     already moved out to `CourtDetailShell` (TASK_59) and has since been REMOVED
+//     entirely from the locked page (TASK_93 item 12) — the one remaining CTA is the
+//     footer/bar's primary button.
 //   • `variant="rail"` — the original single-column block (eyebrow, 16/9 map, directions
 //     button underneath). No longer used by Court Detail; kept because it is the component's
 //     default and its locked branch carries its own paywall CTA.
@@ -207,11 +212,37 @@ export function CourtDetailLocationPreview({
 
   // ── v2: the prototype's two-column Location block (TASK_59 resizes + simplifies it) ──
   if (variant === 'v2') {
+    // LOCKED (TASK_93 item 12): the whole block collapses to one plain grey tile — the
+    // SAME gradient/overlay recipe `MapPreviewPanel`'s guest state uses — with a lock
+    // glyph and "Unlock to reveal". No Google map is loaded (unchanged from before: a
+    // locked viewer never got a live map here either), no "Address hidden" line, and no
+    // "Unlock location" button — the unlock card used to live beside this block
+    // (`CourtDetailShell`'s `reviewOrUnlockCard`), which TASK_93 item 12 removed for the
+    // locked page; the ONE remaining CTA is the footer/bar primary button.
+    if (locked) {
+      return (
+        <div>
+          <h2 className="mb-3 text-[16px] font-semibold text-ink md:mb-3.5 md:text-[17px]">
+            Location
+          </h2>
+          <div className="relative h-[100px] w-full cursor-default overflow-hidden rounded-[10px] md:h-[140px] md:rounded-[14px]">
+            <div
+              aria-hidden
+              className="absolute inset-0 bg-gradient-to-b from-[#eef0ea] to-[#d9dcd2]"
+            />
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-bone/70 text-stone backdrop-blur-[16px]">
+              <LockGlyph />
+              <span className="text-[12px]">Unlock to reveal</span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div>
         {/* Plain heading — the prototype's `<h2>Location</h2>` (both mobile and desktop
-            `CourtDetailScreen`). The address line moved into the right column below,
-            matching both prototypes; it no longer rides along inside the heading. */}
+            `CourtDetailScreen`). */}
         <h2 className="mb-3 text-[16px] font-semibold text-ink md:mb-3.5 md:text-[17px]">
           Location
         </h2>
@@ -220,11 +251,10 @@ export function CourtDetailLocationPreview({
             md:flex-col` here was a bug: it stacked the map above the text at md+ instead
             of placing them side by side, as both prototypes draw). */}
         <div className="grid grid-cols-2 gap-2.5 md:gap-4">
-          {/* Left: the map box. TASK_59: 100px tall mobile, 140px desktop (was a single
-              200px→clamp(…,480px) rule that no longer matches either prototype). */}
+          {/* Left: the map box. TASK_59: 100px tall mobile, 140px desktop. */}
           <div className="h-[100px] overflow-hidden rounded-[10px] border border-hairline md:h-[140px] md:rounded-[14px]">
             {marker ? (
-              // Unlocked: entitled → exact marker; otherwise → approximate marker.
+              // entitled → exact marker; otherwise → approximate marker.
               <CourtMap
                 markers={[marker]}
                 center={[marker.lat, marker.lng]}
@@ -234,90 +264,27 @@ export function CourtDetailLocationPreview({
               />
             ) : (
               <div className="relative h-full w-full">
-                {/* No live map — see LockedMapPlaceholder above (Feature 88 §6.1). No
-                    coordinate, exact or approximate, is present in this state. Also
-                    covers (TASK_72) the non-locked edge case of a court with no
-                    approx geo at all — same neutral backdrop, no lock iconography,
-                    since that court isn't actually locked. */}
+                {/* No live map — see LockedMapPlaceholder above (Feature 88 §6.1). Covers
+                    (TASK_72) the edge case of an unlocked court with no approx geo at
+                    all — same neutral backdrop, no lock iconography, since that court
+                    isn't actually locked. */}
                 <div aria-hidden className="absolute inset-0 scale-105 blur-[6px]">
                   <LockedMapPlaceholder />
                 </div>
-                {locked ? (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-bone/60 text-stone backdrop-blur-[2px]">
-                    <LockGlyph />
-                    <span className="text-[10px]">Unlock to reveal</span>
-                  </div>
-                ) : null}
               </div>
             )}
           </div>
 
-          {/* Right: the address line over the directions button, `justify-between`
-              (both prototypes). TASK_59 moved the address text OUT of the heading above
-              and into this column, and shows the button at EVERY size — it used to hide
-              at md+ in favor of the dark unlock card embedded in this block, which has
-              moved out (see CourtDetailShell). */}
-          <div className="flex flex-col justify-between">
+          {/* Right: the address line (TASK_93 item 13 removed the duplicate "Open in
+              Maps" button that used to sit under it — "Route" in the action row/bar is
+              now the one directions control; `directionsUrl` stays the only source of
+              that link). */}
+          <div className="flex flex-col justify-center">
             <div className="flex items-start gap-1.5 text-[11px] text-stone md:text-[13px]">
               <PinGlyph size={13} />
-              {/* Country · region — NOT a street address; the model carries none. Locked ⇒
-                  the prototype's "Address hidden" (line 1106 desktop / 755 mobile). Unlike
-                  the description below, this string is fully REPLACED — nothing to reveal
-                  in the DOM. */}
-              <span className="leading-[1.4] md:leading-[1.5]">
-                {locked ? 'Address hidden' : (locationLine ?? '')}
-              </span>
+              {/* Country · region — NOT a street address; the model carries none. */}
+              <span className="leading-[1.4] md:leading-[1.5]">{locationLine ?? ''}</span>
             </div>
-
-            {locked ? (
-              // LOCKED: the prototype disables this button (`disabled={isLocked}`) and
-              // relabels it "Unlock location". There is no `directionsUrl` for a locked
-              // viewer, so it must never be a link — a link needs a destination. We keep
-              // the prototype's DISABLED reading rather than making it a second paywall
-              // opener: the unlock card and the action row/bar are the unlock entry
-              // points, and a control sitting inside the location block reads as "give me
-              // directions", which this cannot do.
-              //
-              // A real `disabled` attribute would drop the button out of the tab order and
-              // out of most screen-reader announcements, so the user would never learn WHY
-              // it is inert. Instead: `aria-disabled` (announced as unavailable, still
-              // focusable), no `onClick`, and a `title` + visually-hidden explanation that
-              // says what would unlock it.
-              <button
-                type="button"
-                aria-disabled="true"
-                title="Membership required to see this court's exact location"
-                className="btn btn-primary mt-2 w-full !h-10 cursor-not-allowed justify-center gap-1.5 !px-4 !text-[11px] opacity-40"
-              >
-                <PinGlyph size={11} />
-                Unlock location
-                <span className="sr-only">
-                  — unavailable, membership required to see this court&rsquo;s exact location
-                </span>
-              </button>
-            ) : exactLocation?.directionsUrl ? (
-              // Entitled viewer: the REAL server-built deep link, opened in a new tab.
-              // Never a URL this component assembled from coordinates.
-              <a
-                href={exactLocation.directionsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-primary mt-2 w-full !h-10 justify-center gap-1.5 !px-4 !text-[11px]"
-              >
-                <PinGlyph size={11} />
-                Open in Maps
-              </a>
-            ) : (
-              // Unlocked court with no exact-location fetch, or mock mode — inert
-              // placeholder, exactly as before this redesign.
-              <a
-                href="#"
-                className="btn btn-primary mt-2 w-full !h-10 justify-center gap-1.5 !px-4 !text-[11px]"
-              >
-                <PinGlyph size={11} />
-                Open in Maps
-              </a>
-            )}
           </div>
         </div>
       </div>

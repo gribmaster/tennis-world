@@ -60,6 +60,7 @@ export class GoogleAuthService {
       response_type: 'code',
       scope: 'openid email profile',
       access_type: 'online',
+      prompt: 'select_account',
       state: nonce,
     });
     url.search = params.toString();

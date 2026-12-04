@@ -135,14 +135,20 @@ async function main(): Promise<void> {
     expectTrue(`${label} no longer imports next/link directly`, !/from 'next\/link'/.test(src));
   }
 
-  // ── TASK_57: the Courts screen's guest sign-in link uses PendingLink ────────────────
-  console.log("\nTASK_57: the Courts screen's guest sign-in link uses PendingLink");
-  const mapExplorerSrc = readSrc('features/map/MapExplorer.tsx');
+  // ── TASK_93 item 3: the Courts screen's guest gate uses PendingLink ─────────────────
+  console.log('\nTASK_93 item 3: the Courts screen guest gate (CourtsGuestGate) uses PendingLink');
+  const courtsGuestGateSrc = readSrc('features/map/CourtsGuestGate.tsx');
   expectTrue(
-    'MapExplorer renders the guest "Sign in to unlock the map" link via PendingLink to /signin?redirectTo=/courts (TASK_89: moved from /map)',
-    /<PendingLink\s+href="\/signin\?redirectTo=\/courts"[\s\S]{0,200}Sign in to unlock the map/.test(
-      mapExplorerSrc,
-    ),
+    'CourtsGuestGate renders its "Sign Up" CTA via PendingLink to /signup?redirectTo=/courts',
+    /<PendingLink\s+href="\/signup\?redirectTo=\/courts"/.test(courtsGuestGateSrc),
+  );
+  expectTrue(
+    'CourtsGuestGate renders its "Log in" link via PendingLink to /signin?redirectTo=/courts',
+    /<PendingLink\s+href="\/signin\?redirectTo=\/courts"/.test(courtsGuestGateSrc),
+  );
+  expectTrue(
+    'CourtsGuestGate never imports next/link directly',
+    !/from 'next\/link'/.test(courtsGuestGateSrc),
   );
 
   // ── Scenario 4: async action buttons show a disabled + spinner state ────────────────

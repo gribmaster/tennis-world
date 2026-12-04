@@ -31,7 +31,10 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import type { EditionDTO, EditionsResponseDTO } from '@tennis/contracts';
-import { resolveMapsTileData } from '../src/features/profile/profile-maps-tile';
+import {
+  resolveMapsTileData,
+  resolveProfileStatusChipLabel,
+} from '../src/features/profile/profile-maps-tile';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = join(HERE, '..');
@@ -173,6 +176,32 @@ function verifyResolveMapsTileData(): void {
     fallbackNone.count === 0 && !fallbackNone.owner,
     JSON.stringify(fallbackNone),
   );
+
+  // ── TASK_93 item 11: resolveProfileStatusChipLabel (ProfileHeader's status chip) ────
+  expectTrue(
+    '1j. free visitor (not owner) → "Free access"',
+    resolveProfileStatusChipLabel(none, false) === 'Free access',
+  );
+  expectTrue(
+    '1k. owner of exactly one live map → "<Name> Map — Unlocked"',
+    resolveProfileStatusChipLabel(one, false) === 'Europe Map — Unlocked',
+  );
+  expectTrue(
+    '1l. owner of two+ live maps (not the bundle) → "<N> maps — Unlocked"',
+    resolveProfileStatusChipLabel(all, false) === '2 maps — Unlocked',
+  );
+  expectTrue(
+    '1m. ownsAllEditions (the bundle) → "All maps — Unlocked", even with only one live row',
+    resolveProfileStatusChipLabel(one, true) === 'All maps — Unlocked',
+  );
+  expectTrue(
+    '1n. listEditions() failed but the viewer owns something (fallback, no names) → "Maps unlocked"',
+    resolveProfileStatusChipLabel(fallbackSome, false) === 'Maps unlocked',
+  );
+  expectTrue(
+    '1o. listEditions() failed and nothing owned → "Free access" (never crashes)',
+    resolveProfileStatusChipLabel(fallbackNone, false) === 'Free access',
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -180,36 +209,62 @@ function verifyResolveMapsTileData(): void {
 // ─────────────────────────────────────────────────────────────────────────────
 
 function verifyProfileTilesSource(): void {
-  console.log('\n2. ProfileTiles.tsx — tile order/spans, owner/non-owner split');
+  console.log('\n2. ProfileTiles.tsx — TASK_93 item 11 redesign (saved places, collection card, rows)');
   const src = readSrc(join(PROFILE_DIR, 'ProfileTiles.tsx'));
   expectTrue('ProfileTiles.tsx exists', src.length > 0);
 
-  const iMapsSpan = src.indexOf('col-span-2');
-  const iSavedHref = src.indexOf('href="/saved"');
-  const iCollectionsHref = src.indexOf('href="/saved?tab=collections"');
   expectTrue(
-    'MAPS tile wrapper (col-span-2, full width) appears before the SAVED tile',
-    iMapsSpan >= 0 && iSavedHref >= 0 && iMapsSpan < iSavedHref,
-    `col-span-2 @ ${iMapsSpan}, href="/saved" @ ${iSavedHref}`,
+    'Saved places section renders nothing when there are no saved courts',
+    /if \(savedCourts\.length === 0\) return null;/.test(src),
   );
   expectTrue(
-    'SAVED tile (href="/saved") appears before COLLECTIONS (href="/saved?tab=collections")',
-    iSavedHref >= 0 && iCollectionsHref >= 0 && iSavedHref < iCollectionsHref,
-    `href="/saved" @ ${iSavedHref}, href="/saved?tab=collections" @ ${iCollectionsHref}`,
+    '"Saved places" heading links "View all" to /saved',
+    /Saved places/.test(src) && /href="\/saved"/.test(src) && /View all/.test(src),
   );
   expectTrue(
-    'the owner branch renders ProfileMapsTileButton (opens the modal)',
+    'at most 3 saved places render (slice(0, 3))',
+    /savedCourts\.slice\(0, 3\)/.test(src),
+  );
+  expectTrue(
+    'the owner branch renders ProfileMapsTileButton (the purchased-collection card)',
     /maps\.owner\s*\?\s*\(?\s*<ProfileMapsTileButton/.test(src),
-    src,
   );
   expectTrue(
-    'the non-owner branch renders the locked tile, a PendingCardLink to /membership',
-    /<ProfileMapsLockedTile\s*\/>/.test(src) && /href="\/membership"/.test(src),
+    'the non-owner (free) branch renders UnlockCollectionCard linking to /membership',
+    /<UnlockCollectionCard/.test(src),
+  );
+  {
+    // Scoped to UnlockCollectionCard's OWN function body — the free/non-owner path must
+    // be structurally unable to open the "My maps" modal (there is nothing owned to show
+    // in it), unlike the owner-only "Purchase details" row below, which deliberately does.
+    const fnMatch = /function UnlockCollectionCard\([\s\S]*?\n\}/.exec(src);
+    expectTrue(
+      'UnlockCollectionCard itself never references the maps modal',
+      !!fnMatch && !/Modal/.test(fnMatch[0]),
+      fnMatch?.[0],
+    );
+  }
+  expectTrue(
+    '"Purchase details" (owner only) reuses the shared ProfileMapsModalTrigger island — ' +
+      'not a second modal implementation',
+    /maps\.owner[\s\S]{0,80}<ProfileMapsModalTrigger/.test(src) &&
+      /Purchase details/.test(src),
   );
   expectTrue(
-    'ProfileTiles.tsx never imports ProfileMapsModal directly (only the owner button does — the ' +
-      'locked non-owner tile must be structurally unable to open a modal)',
-    !/ProfileMapsModal/.test(src),
+    '"My lists" (owner only) links to /saved?tab=collections and shows the real count',
+    /maps\.owner[\s\S]{0,400}href="\/saved\?tab=collections"[\s\S]{0,500}\{collectionsCount\}/.test(src),
+  );
+  expectTrue(
+    'Account settings row reuses SettingsAccountRow (the same edit-profile modal Settings uses)',
+    /<SettingsAccountRow/.test(src),
+  );
+  expectTrue(
+    'Log out row reuses the shared SignOutButton',
+    /<SignOutButton/.test(src),
+  );
+  expectTrue(
+    'the retired small SAVED/COLLECTIONS stat tiles (ProfileSmallTile) are gone',
+    !/ProfileSmallTile/.test(src),
   );
 
   console.log('\n3. ProfileMapsModal.tsx — dialog mechanics + links');
@@ -233,6 +288,35 @@ function verifyProfileTilesSource(): void {
   expectTrue(
     'a safe empty state exists (no rows → "No maps yet" + a link to /membership)',
     /No maps yet/.test(modal) && /href="\/membership"/.test(modal),
+  );
+
+  console.log('\n3b. ProfileHeader.tsx — centred layout, status chip, dead code removed');
+  const header = readSrc(join(PROFILE_DIR, 'ProfileHeader.tsx'));
+  expectTrue('ProfileHeader.tsx exists', header.length > 0);
+  expectTrue(
+    'ProfileHeader renders the email line',
+    /\{user\.email\}/.test(header),
+  );
+  expectTrue(
+    'ProfileHeader derives its status chip via resolveProfileStatusChipLabel',
+    /resolveProfileStatusChipLabel\(/.test(header),
+  );
+  // Stripped of comments — the file's own header comment DOCUMENTS these retired
+  // strings/identifiers (what TASK_93 item 11 removed and why), so a plain substring
+  // test would false-fail against that prose. These checks assert the LIVE CODE,
+  // not the commentary describing it.
+  const headerCode = header.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  expectTrue(
+    'the dead `hidden` badge block (gold Member badge / Explorer · Free eyebrow) is gone',
+    !/Explorer · Free/.test(headerCode) && !/badgeLabel/.test(headerCode),
+  );
+  expectTrue(
+    'the "Access until" cancellation line is gone (no cancelAtPeriodEnd/activeUntil read here any more)',
+    !/Access until/.test(headerCode) && !/cancelAtPeriodEnd/.test(headerCode),
+  );
+  expectTrue(
+    'the standalone ProfileEditTrigger pill is gone from ProfileHeader (deleted entirely — see the task report)',
+    !/ProfileEditTrigger/.test(headerCode),
   );
 }
 

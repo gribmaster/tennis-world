@@ -20,13 +20,13 @@ import { PageContainer } from '@/components/layout';
 const HERO_IMAGE = '/placeholders/sam-hojati-w6-_hcmVhYA-unsplash.jpg';
 
 // Contact address, ported verbatim from the prototype's "Get in Touch" CTA.
-const CONTACT_EMAIL = 'hello@tennisworld.app';
+const CONTACT_EMAIL = 'hello@tennismap.app';
 
 // Prose paragraphs, ported verbatim from files/about.html.
 const PROSE: string[] = [
-  "Tennis World began as a personal map — a record of courts discovered while travelling, training, and following the global tennis community to the places it loves most. Some of those courts are world-famous. Others are known only to the people who've played on them.",
+  "The Tennis Map began as a personal map — a record of courts discovered while travelling, training, and following the global tennis community to the places it loves most. Some of those courts are world-famous. Others are known only to the people who've played on them.",
   'This is not a ranking of the "best" courts by performance criteria. It\'s a guide to atmosphere — light, surface, surroundings, and the particular feeling of a place that stays with you long after you\'ve left it. We believe a tennis court can be a destination in its own right, and we built this atlas for the kind of traveller who agrees.',
-  "Today, Tennis World is a curated discovery platform: a free tier for browsing the world's most interesting courts, and a membership that unlocks the full atlas — exact locations, hidden destinations, and editorial guides written by people who've actually played there.",
+  "Today, The Tennis Map is a curated discovery platform: a free tier for browsing the world's most interesting courts, and a membership that unlocks the full atlas — exact locations, hidden destinations, and editorial guides written by people who've actually played there.",
   'In future versions, we plan to connect discovery directly to booking through trusted external partners, and to bring players together — so that finding a beautiful court is just the beginning.',
 ];
 

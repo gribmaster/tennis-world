@@ -9,14 +9,14 @@ import Link from 'next/link';
 //
 // SERVER component, presentational only.
 
-const WORDMARK = 'TENNIS · WORLD';
+const WORDMARK = 'THE TENNIS MAP';
 
 export function AuthTopBar() {
   return (
     <div className="flex items-center justify-between px-6 pt-[22px]">
       <Link
         href="/"
-        aria-label="Tennis World — home"
+        aria-label="The Tennis Map — home"
         className="serif text-[15px] font-normal uppercase tracking-wordmark text-ink"
       >
         {WORDMARK}

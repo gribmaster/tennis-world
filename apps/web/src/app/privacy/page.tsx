@@ -15,9 +15,9 @@ import { getViewerAuthState } from '@/lib/session.server';
 // language before launch (the page's own intro paragraph says so).
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy — Tennis World',
+  title: 'Privacy Policy — The Tennis Map',
   description:
-    'How Tennis World collects, uses, and protects your information. Placeholder copy — not final legal text.',
+    'How The Tennis Map collects, uses, and protects your information. Placeholder copy — not final legal text.',
 };
 
 export default async function PrivacyRoute() {

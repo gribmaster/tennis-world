@@ -42,7 +42,7 @@ export const privacyContent: LegalContent = {
   title: 'Privacy Policy',
   lastUpdated: 'Last updated: June 1, 2026',
   intro:
-    'This Privacy Policy describes how Tennis World ("we", "us", "our") collects, uses, and protects information when you use our website and mobile application (together, the "Service"). This is placeholder copy for design and development purposes — replace with counsel-reviewed language before launch.',
+    'This Privacy Policy describes how The Tennis Map ("we", "us", "our") collects, uses, and protects information when you use our website and mobile application (together, the "Service"). This is placeholder copy for design and development purposes — replace with counsel-reviewed language before launch.',
   sections: [
     {
       h: '1. Information We Collect',
@@ -69,7 +69,7 @@ export const privacyContent: LegalContent = {
       p: [
         'We do not sell personal information.',
         'We share information with service providers who help us operate the Service (payment processing, analytics, customer support, email delivery) under contractual confidentiality obligations.',
-        'We may disclose information if required by law or to protect the rights, property, or safety of Tennis World, our users, or others.',
+        'We may disclose information if required by law or to protect the rights, property, or safety of The Tennis Map, our users, or others.',
       ],
     },
     {
@@ -99,7 +99,7 @@ export const privacyContent: LegalContent = {
     {
       h: '8. Contact',
       p: [
-        'Questions about this policy can be directed to privacy@tennisworld.app (placeholder address).',
+        'Questions about this policy can be directed to privacy@tennismap.app (placeholder address).',
       ],
     },
   ],
@@ -112,7 +112,7 @@ export const termsContent: LegalContent = {
   title: 'Terms of Service',
   lastUpdated: 'Last updated: June 1, 2026',
   intro:
-    'These Terms of Service ("Terms") govern your use of Tennis World\'s website and mobile application (the "Service"). This is placeholder copy for design and development purposes — replace with counsel-reviewed language before launch.',
+    'These Terms of Service ("Terms") govern your use of The Tennis Map\'s website and mobile application (the "Service"). This is placeholder copy for design and development purposes — replace with counsel-reviewed language before launch.',
   sections: [
     {
       h: '1. Acceptance of Terms',
@@ -123,9 +123,9 @@ export const termsContent: LegalContent = {
     {
       h: '2. Description of Service',
       p: [
-        'Tennis World is a curated discovery platform for tennis courts worldwide. A free tier provides limited access to courts and content; a paid membership unlocks the full atlas, including exact locations of premium courts.',
-        'Tennis World does not own, operate, or manage any tennis court listed in the Service. Court availability, access requirements, and booking are the responsibility of the respective venue.',
-        'External booking links, where provided, direct to third-party platforms not operated by Tennis World. We are not responsible for the accuracy, availability, or outcome of third-party bookings.',
+        'The Tennis Map is a curated discovery platform for tennis courts worldwide. A free tier provides limited access to courts and content; a paid membership unlocks the full atlas, including exact locations of premium courts.',
+        'The Tennis Map does not own, operate, or manage any tennis court listed in the Service. Court availability, access requirements, and booking are the responsibility of the respective venue.',
+        'External booking links, where provided, direct to third-party platforms not operated by The Tennis Map. We are not responsible for the accuracy, availability, or outcome of third-party bookings.',
       ],
     },
     {
@@ -151,7 +151,7 @@ export const termsContent: LegalContent = {
     {
       h: '6. Intellectual Property',
       p: [
-        'All content, design, photography, and editorial material on the Service is owned by Tennis World or its licensors and may not be reproduced without permission.',
+        'All content, design, photography, and editorial material on the Service is owned by The Tennis Map or its licensors and may not be reproduced without permission.',
       ],
     },
     {
@@ -163,7 +163,7 @@ export const termsContent: LegalContent = {
     {
       h: '8. Limitation of Liability',
       p: [
-        'To the maximum extent permitted by law, Tennis World is not liable for indirect, incidental, or consequential damages arising from use of the Service, including issues arising from third-party bookings or venue access.',
+        'To the maximum extent permitted by law, The Tennis Map is not liable for indirect, incidental, or consequential damages arising from use of the Service, including issues arising from third-party bookings or venue access.',
       ],
     },
     {
@@ -175,7 +175,7 @@ export const termsContent: LegalContent = {
     {
       h: '10. Contact',
       p: [
-        'Questions about these Terms can be directed to legal@tennisworld.app (placeholder address).',
+        'Questions about these Terms can be directed to legal@tennismap.app (placeholder address).',
       ],
     },
   ],

@@ -28,7 +28,7 @@ import { getViewerAuthState } from '@/lib/session.server';
 // NOT `overHero` — a plain header band like the static legal/about pages.
 
 export const metadata: Metadata = {
-  title: 'Map — Tennis World',
+  title: 'Map — The Tennis Map',
   description: 'Choose a region to explore the world’s tennis courts, map by map.',
 };
 

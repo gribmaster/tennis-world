@@ -102,3 +102,16 @@ export function courtCategoryTags(court: CourtSummaryDTO): string[] {
 export function courtCardLabels(court: CourtSummaryDTO): string[] {
   return [...court.tags, court.access, ...(court.isScenic ? ['Scenic'] : [])];
 }
+
+/**
+ * The one "access" tag a court card/row shows (TASK_93 item 6): `'free'` for a free
+ * court, `'premium'` when masked for this viewer, or `null` for a premium court the
+ * viewer already owns — a buyer never sees a PREMIUM badge on a court they can open.
+ * Driven by the same `courtDisplay(...).masked` rule every other per-viewer mask uses.
+ */
+export type CourtAccessTag = 'free' | 'premium' | null;
+
+export function courtAccessTag(court: CourtSummaryDTO): CourtAccessTag {
+  if (!court.isLocked) return 'free';
+  return courtDisplay(court).masked ? 'premium' : null;
+}

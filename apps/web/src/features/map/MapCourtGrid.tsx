@@ -3,10 +3,10 @@ import { CourtCard } from '@/components/court';
 import { hasAnyFilter, type CourtFilterState } from '@/components/filters';
 
 // MapCourtGrid — the Courts screen's main content (TASK_57; replaces `MapCourtList` /
-// `MapCourtRow` / the mobile `LegacyCourtCard` strip). A straight grid of the shared v3
-// `CourtCard` (TASK_56) — one column on mobile, two at md+ — built from the SAME
-// filtered `courts` set the map preview/modal plots, so the grid and the markers can
-// never drift apart.
+// `MapCourtRow` / the mobile `LegacyCourtCard` strip). TASK_93 item 5 switched it from a
+// photo-tile grid to a single-column list of the shared `CourtCard`'s `'row'` variant —
+// one column at EVERY width, built from the SAME filtered `courts` set the map
+// preview/modal plots, so the grid and the markers can never drift apart.
 //
 // PRESENTATIONAL & data-driven: it renders the already-filtered `courts` and reports
 // nothing upward except via `CourtCard`'s own `save` callback and the empty state's
@@ -75,13 +75,13 @@ export function MapCourtGrid({
   }
 
   return (
-    <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-5">
+    <ul className="flex flex-col gap-1">
       {courts.map((court, index) => (
         <li key={court.id}>
           <CourtCard
             court={court}
+            variant="row"
             priority={index < 2}
-            imageSizes="(min-width: 768px) 40vw, 100vw"
             save={{
               initialSaved: savedIds.has(court.id),
               signedIn,

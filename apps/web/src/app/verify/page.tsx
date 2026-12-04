@@ -11,7 +11,7 @@ import { AuthLayout, VerifyMagicLink } from '@/features/auth';
 // under a Suspense boundary (the page is otherwise statically renderable).
 
 export const metadata: Metadata = {
-  title: 'Verifying… — Tennis World',
+  title: 'Verifying… — The Tennis Map',
   description: 'Completing your sign-in.',
   // Don't index a transient, token-bearing URL.
   robots: { index: false, follow: false },

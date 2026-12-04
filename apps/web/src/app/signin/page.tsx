@@ -15,7 +15,7 @@ import { AuthLayout, SignInForm } from '@/features/auth';
 // 15 requires under a Suspense boundary (the page is otherwise statically prerendered).
 
 export const metadata: Metadata = {
-  title: 'Sign In — Tennis World',
+  title: 'Sign In — The Tennis Map',
   description: 'Sign in to access your saved courts, collections, and membership.',
 };
 

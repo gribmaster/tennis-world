@@ -182,7 +182,7 @@ export function SignInForm() {
       </p>
 
       <div className="mt-6 border-t border-mist/30 pt-6 text-center">
-        <span className="text-[13px] text-stone">New to Tennis World? </span>
+        <span className="text-[13px] text-stone">New to The Tennis Map? </span>
         <Link href="/signup" className="text-[13px] font-medium text-ink underline">
           Create an account
         </Link>

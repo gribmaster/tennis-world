@@ -2,7 +2,7 @@
 
 // PaywallCheckoutButton — the paywall's primary CTA, WIRED to real billing (Feature 67;
 // TASK_87/88 — one-time per-edition purchases). Used by `EditionPurchaseList`'s per-row
-// "Unlock" button, the bundle row, and `CourtDetailUnlockCard`'s direct-unlock button.
+// "Unlock" button and the bundle row.
 //
 // On click it starts a hosted Stripe Checkout for the given `edition` (a slug, or
 // `'all'` for the bundle) via `useBillingAction` and navigates the browser to the

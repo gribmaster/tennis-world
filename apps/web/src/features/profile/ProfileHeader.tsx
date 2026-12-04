@@ -1,114 +1,75 @@
 import type { UserProfileDTO } from '@tennis/contracts';
-import { Badge, UserAvatar } from '@/components/ui';
+import { UserAvatar } from '@/components/ui';
 import { isDemoMode } from '@/lib/demo-auth';
-import { ProfileEditTrigger } from './ProfileEditTrigger';
+import { resolveProfileStatusChipLabel, type MapsTileData } from './profile-maps-tile';
 
-// ProfileHeader — the top "profile block" of the /profile screen: an 80px circular
-// avatar, serif name, and an "Edit profile" pill that opens EditProfileModal. Restyled
-// TASK_61: mobile stays row-layout (avatar left, name+edit right); md+ stacks into a
-// column (avatar on top, 96px) for the left side of the two-column Profile page. The gear
-// icon + wordmark row above this block is the PAGE's job, not this component's —
-// AppHeader already owns the wordmark (CLAUDE.md instruction), so this component starts
-// at the avatar row.
+// ProfileHeader — the top of the /profile screen (TASK_93 item 11, reference
+// `img/profile_2.jpg` free / `img/profile_3.jpg` owner): a centred column at EVERY
+// width now — 80px avatar, serif name, a muted email line, then a status chip. The old
+// row layout (avatar left, name/edit right on mobile; a stacked LEFT column of a
+// two-column desktop page) is gone along with the two-column page arrangement itself
+// (`app/profile/page.tsx` is a single centred column now).
 //
-// PRESENTATIONAL, plus ONE client island (`ProfileEditTrigger`, which owns the modal's
-// open state and the save mutation) dropped in for the edit affordance — same pattern
-// as ProfileMembershipCard's PaywallTrigger / ProfileMenuRow's ConsultationTrigger. No
-// repository read of its own; the user DTO arrives via props from the page.
+// PRESENTATIONAL — no client island any more. The "Edit profile" pill
+// (`ProfileEditTrigger`) that used to sit under the name is REMOVED (deleted entirely —
+// it had no other caller): the edit-profile capability is still reachable, just from the
+// "Account settings" row below (`ProfileTiles`, via `SettingsAccountRow`'s mechanism),
+// matching the reference images, which show no edit control in this block at all.
 //
-// AVATAR: the user's Google profile photo when `avatarUrl` is set and loads, else the
-// ink-circle serif-INITIALS fallback (`UserAvatar`, `@/components/ui`). NO avatar-change
-// control — `PATCH /v1/me` has no image field and there is no upload storage (TASK_14
-// point 1); the prototype's photo-cycle button is intentionally not built.
+// STATUS CHIP (item 11): `resolveProfileStatusChipLabel` (profile-maps-tile.ts) reads
+// the SAME `MapsTileData` the MAPS tile/modal already derive from `listEditions()` — a
+// free viewer reads "Free access"; an owner reads "<Name> Map — Unlocked" (one map),
+// "<N> maps — Unlocked" (two or more), "All maps — Unlocked" (the bundle), or the
+// generic "Maps unlocked" when `listEditions()` failed (no names to show, but the
+// viewer's `ownedEditionSlugs` fallback still says they own something).
 //
-// MEMBERSHIP STATUS (TASK_88 — collapsed to one label): any `membership !== 'free'`
-// (a legacy subscription row, or the lifetime/bundle grant) → gold "Member" Badge; a
-// viewer who owns only SOME editions (not the bundle) reads `free` here and is
-// represented instead by `ProfileMembershipCard`'s "Your maps" subhead, not this badge.
-//   • free → "Explorer · Free" eyebrow in stone
-//
-// SCHEDULED CANCELLATION (follow-up to Feature 66/71): when the active subscription is
-// `cancelAtPeriodEnd`, a small "Access until {date, time}" line renders under the badge,
-// reading `activeUntil` off the DTO (the entitlement's real paid-through date — never a
-// hardcoded example). `activeUntil` is a UTC instant, so a date-only label can land on a
-// different calendar day than Stripe's Customer Portal shows once the browser converts it
-// to local time (e.g. Europe/Kyiv rolls 23:51 UTC into the next day). Including the local
-// time alongside the date makes clear this is the visitor's own local moment of expiry,
-// not a mismatch with Stripe. Formatted with the browser's own locale/timezone
-// (`Intl.DateTimeFormat` with no fixed `locale` or `timeZone` arg). Lifetime/free never
-// show this (the DTO only carries these fields for an active subscription — see
-// user-profile.mapper.ts).
+// REMOVED (TASK_93 item 11 — see the task report): the dead `hidden` badge block (a gold
+// "Member" `Badge` / "Explorer · Free" eyebrow that had carried the class `hidden` since
+// before this task, so it never rendered) and the "Access until {date}" / cancellation
+// line, which read `user.cancelAtPeriodEnd` off a legacy `subscription`-kind entitlement
+// — TASK_87 removed subscriptions going forward (CLAUDE.md §13 "Billing (TASK_87)"), so
+// that line had no remaining source for any NEW purchase and is superseded by the status
+// chip above (which reads real edition ownership, not a subscription period).
 
 export interface ProfileHeaderProps {
   user: UserProfileDTO;
+  maps: MapsTileData;
 }
 
-/**
- * Format an ISO-8601 instant as a local date + time using the browser's own locale and
- * timezone, or `null` if `iso` is missing/unparseable. Time is included (not just the
- * date) because `activeUntil` is a UTC instant near midnight — a date-only label can show
- * a different calendar day than Stripe's Customer Portal once converted to local time.
- */
-function formatActiveUntil(iso: string): string | null {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
-}
-
-export function ProfileHeader({ user }: ProfileHeaderProps) {
-  const badgeLabel = user.membership === 'free' ? null : 'Member';
+export function ProfileHeader({ user, maps }: ProfileHeaderProps) {
   // STAGING-ONLY (Feature 76): a small, non-invasive marker so it's obvious the session is
   // the shared demo user, not a real magic-link login. Reads the NEXT_PUBLIC_ flag (no
   // secret). Absent in normal operation. See docs/STAGING_DEMO_AUTH.md.
   const demoMode = isDemoMode();
-
-  const cancelsOn =
-    user.membership === 'subscription' && user.cancelAtPeriodEnd && user.activeUntil
-      ? formatActiveUntil(user.activeUntil)
-      : null;
+  const statusLabel = resolveProfileStatusChipLabel(maps, user.ownsAllEditions ?? false);
 
   return (
-    <div className="flex items-start gap-4 md:flex-col md:items-start md:gap-3.5">
+    <div className="flex flex-col items-center text-center">
       <UserAvatar
         name={user.name}
         initials={user.initials}
         avatarUrl={user.avatarUrl}
         size="lg"
-        className="shadow-[0_2px_12px_rgba(15,15,15,0.15)] ring-[3px] ring-paper md:h-24 md:w-24"
+        className="shadow-[0_2px_12px_rgba(15,15,15,0.15)] ring-[3px] ring-paper"
       />
 
-      <div className="flex-1 md:flex-initial">
-        <h1 className="serif text-[26px] font-normal leading-[1.1] text-ink md:text-[28px]">
-          {user.name}
-        </h1>
-        <div className="mt-2 flex flex-wrap items-center gap-2 hidden">
-          {badgeLabel ? (
-            <Badge tone="gold">{badgeLabel}</Badge>
-          ) : (
-            <p className="eyebrow text-stone">Explorer · Free</p>
-          )}
-          {demoMode ? (
-            <span
-              className="inline-flex items-center rounded-pill border border-hairline px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-stone"
-              title="Staging demo mode — you are signed in as the shared demo user."
-            >
-              Demo mode
-            </span>
-          ) : null}
-        </div>
-        {user.membership === 'subscription' && user.cancelAtPeriodEnd ? (
-          <p className="body-s mt-1.5 text-stone">
-            {cancelsOn ? `Access until ${cancelsOn}` : 'Cancellation scheduled'}
-          </p>
-        ) : null}
+      <h1 className="serif mt-4 text-[26px] font-normal leading-[1.1] text-ink">
+        {user.name}
+      </h1>
+      <p className="body-s mt-1 text-stone">{user.email}</p>
 
-        <ProfileEditTrigger name={user.name} email={user.email} />
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        <span className="inline-flex items-center rounded-pill bg-bone px-3.5 py-1.5 text-[12px] text-ink">
+          {statusLabel}
+        </span>
+        {demoMode ? (
+          <span
+            className="inline-flex items-center rounded-pill border border-hairline px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-stone"
+            title="Staging demo mode — you are signed in as the shared demo user."
+          >
+            Demo mode
+          </span>
+        ) : null}
       </div>
     </div>
   );

@@ -37,7 +37,7 @@ function parseInitialTab(tab: string | undefined): TabId {
 // button. The screen opens with its own title header instead.
 
 export const metadata: Metadata = {
-  title: 'Saved — Tennis World',
+  title: 'Saved — The Tennis Map',
   description: 'Your saved courts, wishlist folders, and trip map.',
 };
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { isApiMode, logout } from './auth-client';
 import { isDemoMode } from '@/lib/demo-auth';
@@ -23,16 +23,24 @@ import { InlineSpinner } from '@/components/ui';
 // inert "Demo mode" row instead of a real sign-out (the prompt's "logout shown as Demo mode /
 // no-op"). See docs/STAGING_DEMO_AUTH.md.
 //
-// This is now a row WITHIN SettingsMenuCard's card (TASK_45), styled via the same
-// `className` prop SettingsAccountRow already takes — danger tone, no chevron. No chevron
-// is deliberate: every other row in the card navigates/opens something, but Sign Out is a
-// terminal action, not a "there's more" affordance — do not add one.
+// This is a row WITHIN SettingsMenuCard's card (TASK_45), styled via the same
+// `className` prop SettingsAccountRow already takes. On Settings it renders with NO
+// chevron, deliberately: every other row in that card navigates/opens something, but
+// Sign Out is a terminal action, not a "there's more" affordance. The new Profile
+// screen's own "Log out" row (TASK_93 item 11) wants the SAME icon+chevron treatment as
+// its sibling rows there for visual consistency, so both `icon` and `chevron` are
+// OPTIONAL, additive props — Settings' call site passes neither and is unchanged.
 
 export interface SignOutButtonProps {
   className: string;
+  /** Optional leading icon (TASK_93 item 11's Profile rows). Omitted on Settings. */
+  icon?: ReactNode;
+  /** TASK_93 item 11's Profile row wants a trailing chevron like its siblings; Settings
+   *  stays chevron-less (its own deliberate "terminal action" rule, see above). */
+  chevron?: boolean;
 }
 
-export function SignOutButton({ className }: SignOutButtonProps) {
+export function SignOutButton({ className, icon, chevron = false }: SignOutButtonProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
@@ -43,7 +51,10 @@ export function SignOutButton({ className }: SignOutButtonProps) {
         className={[className, 'text-stone'].join(' ')}
         title="Staging demo mode — sign-out is disabled for the shared demo session."
       >
-        <span className="body-l">Demo mode</span>
+        <span className="flex w-full items-center gap-3">
+          {icon}
+          <span className="body-l flex-1 text-left">Demo mode</span>
+        </span>
       </div>
     );
   }
@@ -71,10 +82,33 @@ export function SignOutButton({ className }: SignOutButtonProps) {
       aria-disabled={busy || undefined}
       className={[className, 'text-clay transition-opacity hover:opacity-70 disabled:opacity-50'].join(' ')}
     >
-      <span className="block text-[14px] font-normal text-ink">
-        {busy ? <InlineSpinner label="Signing out…" /> : null}
-        {busy ? 'Signing out…' : 'Sign Out'}
+      <span className="flex w-full items-center gap-3">
+        {icon}
+        <span className="flex-1 text-left text-[14px] font-normal text-ink">
+          {busy ? <InlineSpinner label="Signing out…" /> : null}
+          {busy ? 'Signing out…' : 'Sign Out'}
+        </span>
+        {chevron ? <ChevronGlyph /> : null}
       </span>
     </button>
+  );
+}
+
+function ChevronGlyph() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className="text-stone"
+    >
+      <polyline points="9 18 15 12 9 6" />
+    </svg>
   );
 }

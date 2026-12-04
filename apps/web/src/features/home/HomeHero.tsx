@@ -10,7 +10,8 @@ const HERO_AUTOPLAY_MS = 3500;
 
 // HomeHero — the v3 "Atlas" hero carousel (TASK_58). Replaces the v2 fixed-image band
 // entirely: a floating, inset card over the page background with 4 cross-fading court
-// photos, a giant serif "ATLAS" title, and a place pill + dot pagination.
+// photos, a giant serif "COURTS" title (TASK_93 item 2 — was "ATLAS"), and a place pill
+// + dot pagination.
 //
 // Ported from both v3 prototypes' `HomeScreen` hero (values only, not scaffolding):
 //   • desktop: tennis_world_desktop_standalone4.html HomeScreen, ~line 292
@@ -337,7 +338,7 @@ export function HomeHero({ slides }: HomeHeroProps) {
           {/* Giant title — the page <h1>. Mobile: left-aligned, mid-height, no vertical
               centering transform. Desktop: centered both ways. */}
           <h1 className="serif absolute left-[18px] right-[18px] top-1/2 text-[60px] font-medium leading-[0.95] tracking-[0.01em] text-white md:inset-x-0 md:-translate-y-1/2 text-center md:text-[76px] md:leading-[0.92]">
-            ATLAS
+            COURTS
           </h1>
         </PendingCardLink>
 

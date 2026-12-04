@@ -40,9 +40,9 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const article = await repositories.journal.getBySlug(slug);
-  if (!article) return { title: 'Journal — Tennis World' };
+  if (!article) return { title: 'Journal — The Tennis Map' };
   return {
-    title: `${article.title} — Tennis World`,
+    title: `${article.title} — The Tennis Map`,
     description: article.subtitle ?? article.title,
   };
 }

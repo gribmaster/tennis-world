@@ -5,14 +5,14 @@
 // from `GET /v1/editions` and are rendered by `EditionPurchaseList`, never from this
 // file. This module only carries the modal's fixed headline/benefits copy.
 //
-// DATA SOURCE: a UI/feature-local copy object, mirroring how HomeMembership /
-// ProfileMembershipCard / CourtDetailUnlockCard already keep their paywall-adjacent
-// copy local — UI must go through a domain repository via `@/lib/repositories`, and
-// there is no "paywall copy" repository (nor should there be one).
+// DATA SOURCE: a UI/feature-local copy object — UI must go through a domain repository
+// via `@/lib/repositories`, and there is no "paywall copy" repository (nor should there
+// be one).
 
 export interface PaywallBenefit {
+  /** A single-line benefit phrase (TASK_93 item 10 — the client review's four-row
+   *  list, reference `img/membership_1.jpg`; replaces the old title/subtitle pair). */
   title: string;
-  subtitle: string;
 }
 
 export interface PaywallCopy {
@@ -21,7 +21,7 @@ export interface PaywallCopy {
   headline: string;
   /** One-line value proposition under the headline. */
   valueProp: string;
-  /** Exactly three benefits. */
+  /** Exactly four benefits (TASK_93 item 10). */
   benefits: PaywallBenefit[];
   /** Secondary "not now" / close action label. */
   secondaryCtaLabel: string;
@@ -33,9 +33,10 @@ export const PAYWALL_COPY: PaywallCopy = {
   valueProp:
     'Exact locations and every premium court on the map. New courts added to your map are included.',
   benefits: [
-    { title: 'Exact locations', subtitle: 'Pinpoint coordinates for every court on your map' },
-    { title: 'The full map', subtitle: 'Every premium court in the regions you unlock' },
-    { title: 'New courts included', subtitle: 'Courts added later to your map cost nothing extra' },
+    { title: 'Full map & court details' },
+    { title: 'Locations & booking contacts' },
+    { title: 'Save your favourite courts' },
+    { title: 'New additions to this collection' },
   ],
   secondaryCtaLabel: 'Not now',
 };

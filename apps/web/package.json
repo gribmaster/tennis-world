@@ -17,6 +17,7 @@
     "verify:web-editions": "tsx scripts/verify-web-editions.ts",
     "verify:web-profile": "tsx scripts/verify-web-profile.ts",
     "verify:web-profile-tiles": "tsx scripts/verify-web-profile-tiles.ts",
+    "verify:web-client-edits": "tsx scripts/verify-web-client-edits.ts",
     "verify:ux-pending-states": "tsx scripts/verify-ux-pending-states.ts",
     "verify:map-autofocus": "tsx scripts/verify-map-autofocus.ts",
     "verify:web-nav-courts-map": "tsx scripts/verify-web-nav-courts-map.ts"

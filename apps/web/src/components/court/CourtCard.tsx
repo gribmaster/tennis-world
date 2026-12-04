@@ -1,10 +1,11 @@
 import Image from 'next/image';
 import type { CourtSummaryDTO } from '@tennis/contracts';
 import { PendingCardLink } from '@/components/navigation';
-import { courtCardLabels, courtDisplay } from './court-display';
+import { courtAccessTag, courtCardLabels, courtDisplay } from './court-display';
 import { CourtCardSaveButton } from './CourtCardSaveButton';
 import { SurfaceChip } from './SurfaceChip';
 import { PremiumBadge } from './PremiumBadge';
+import { FreeBadge } from './FreeBadge';
 
 // CourtCard — the ONE shared court tile (v3 "Card reuse: one CourtCard, everywhere" rule
 // — see docs/TASK_56_V3_SHARED_COURT_CARD.md and tennis_world_design_decisions.md). Every
@@ -29,6 +30,12 @@ import { PremiumBadge } from './PremiumBadge';
 //
 // SIZE: fixed height (170px below md, 340px at md+), NOT an aspect ratio — this is what
 // v3 does, so a narrow grid column doesn't stretch the photo tall.
+//
+// VARIANT (TASK_93 item 5): `'tile'` (default) is the photo-first card above, used by
+// Collections/Saved/the Courts screen's old grid, untouched. `'row'` is the Courts
+// screen's new single-column list row (`MapCourtGrid`, reference `img/map_2.jpg`) — a
+// small thumbnail + a text block (name/location/surface line/access tag) + the save
+// button at the right edge. Both variants render the SAME `courtAccessTag` (item 6).
 
 export interface CourtCardProps {
   court: CourtSummaryDTO;
@@ -38,11 +45,13 @@ export interface CourtCardProps {
     signedIn: boolean;
     onSavedChange?: (saved: boolean) => void;
   };
-  /** next/image `sizes`; default matches a 3-up/1-up responsive grid. */
+  /** next/image `sizes`; default matches a 3-up/1-up responsive grid. Ignored by `'row'`. */
   imageSizes?: string;
   /** next/image priority for the first card in a list. */
   priority?: boolean;
   className?: string;
+  /** `'tile'` (default) = today's photo-first card. `'row'` = the Courts list row. */
+  variant?: 'tile' | 'row';
 }
 
 /** The prototype's `Ico.pin(11)` beside the location line. */
@@ -71,8 +80,64 @@ export function CourtCard({
   imageSizes = '(max-width: 768px) 100vw, 33vw',
   priority = false,
   className,
+  variant = 'tile',
 }: CourtCardProps) {
   const display = courtDisplay(court);
+  const accessTag = courtAccessTag(court);
+
+  const saveButton = save ? (
+    <CourtCardSaveButton
+      courtId={court.id}
+      courtSlug={court.slug}
+      courtLabel={display.name}
+      initialSaved={save.initialSaved}
+      signedIn={save.signedIn}
+      onSavedChange={save.onSavedChange}
+    />
+  ) : null;
+
+  if (variant === 'row') {
+    return (
+      <div className={['relative', className ?? ''].filter(Boolean).join(' ')}>
+        <PendingCardLink
+          href={`/courts/${court.slug}`}
+          ariaLabel={display.name}
+          className="flex items-center gap-3 rounded-[14px] bg-paper py-1 pr-14 md:gap-4 md:pr-16"
+        >
+          <span className="relative block h-20 w-24 shrink-0 overflow-hidden rounded-[12px] md:h-24 md:w-[120px]">
+            <Image
+              src={court.heroImageUrl}
+              alt=""
+              fill
+              priority={priority}
+              sizes="(min-width: 768px) 120px, 96px"
+              className="object-cover"
+            />
+          </span>
+
+          <span className="min-w-0 flex-1">
+            <span className="serif block truncate text-[17px] font-normal leading-[1.25] text-ink">
+              {display.name}
+            </span>
+            <span className="mt-0.5 block truncate text-[12px] text-stone">{display.location}</span>
+            {/* Public metadata — never masked (surface/indoor-outdoor are descriptive, not
+                part of the name/location teaser). */}
+            <span className="mt-0.5 block text-[11px] text-stone/80">
+              {court.surface} · {court.indoorOutdoor}
+            </span>
+            {accessTag ? (
+              <span className="mt-1.5 inline-flex">
+                {accessTag === 'free' ? <FreeBadge /> : <PremiumBadge />}
+              </span>
+            ) : null}
+          </span>
+        </PendingCardLink>
+
+        {saveButton}
+      </div>
+    );
+  }
+
   const labels = display.masked ? [] : courtCardLabels(court).slice(0, 3);
 
   return (
@@ -100,9 +165,18 @@ export function CourtCard({
           }}
         />
 
-        {/* Top-left: Premium badge when masked, else the surface chip. */}
-        <span className="absolute left-2.5 top-2.5 md:left-3 md:top-3">
-          {display.masked ? <PremiumBadge /> : <SurfaceChip surface={court.surface} size="sm" />}
+        {/* Top-left: Premium badge when masked; otherwise the surface chip, plus a FREE
+            badge alongside it for an unlocked free court (TASK_93 item 6) — never both
+            badges at once, and no badge at all for a premium court this viewer owns. */}
+        <span className="absolute left-2.5 top-2.5 flex items-center gap-1.5 md:left-3 md:top-3">
+          {display.masked ? (
+            <PremiumBadge />
+          ) : (
+            <>
+              <SurfaceChip surface={court.surface} size="sm" />
+              {accessTag === 'free' ? <FreeBadge /> : null}
+            </>
+          )}
         </span>
 
         <span className="absolute inset-x-0 bottom-0 block px-3.5 pb-3.5 pt-4 md:px-4 md:pb-4 md:pt-[18px]">
@@ -129,16 +203,7 @@ export function CourtCard({
         </span>
       </PendingCardLink>
 
-      {save ? (
-        <CourtCardSaveButton
-          courtId={court.id}
-          courtSlug={court.slug}
-          courtLabel={display.name}
-          initialSaved={save.initialSaved}
-          signedIn={save.signedIn}
-          onSavedChange={save.onSavedChange}
-        />
-      ) : null}
+      {saveButton}
     </div>
   );
 }

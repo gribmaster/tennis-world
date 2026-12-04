@@ -76,3 +76,22 @@ export function resolveMapsTileData(
     })),
   };
 }
+
+/**
+ * The Profile header's status chip text (TASK_93 item 11): free visitor → "Free
+ * access"; `listEditions()` failed but the viewer owns something (`maps.owner` true,
+ * `maps.rows` empty — the ONLY way that combination occurs, see `resolveMapsTileData`'s
+ * own fallback branch) → the generic "Maps unlocked" (no name is available to show);
+ * `ownsAllEditions` → "All maps — Unlocked"; exactly one owned live map →
+ * "<Name> Map — Unlocked"; two or more → "<N> maps — Unlocked".
+ */
+export function resolveProfileStatusChipLabel(
+  maps: MapsTileData,
+  ownsAllEditions: boolean,
+): string {
+  if (!maps.owner) return 'Free access';
+  if (maps.rows.length === 0) return 'Maps unlocked';
+  if (ownsAllEditions) return 'All maps — Unlocked';
+  if (maps.count === 1) return `${maps.rows[0]!.name} Map — Unlocked`;
+  return `${maps.count} maps — Unlocked`;
+}

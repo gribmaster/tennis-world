@@ -104,7 +104,7 @@ export function SignUpForm() {
   return (
     <div className="fade-in">
       <p className="mb-2.5 text-center text-[11px] font-semibold uppercase tracking-[0.14em] text-stone">
-        Join Tennis World
+        Join The Tennis Map
       </p>
       <h1 className="serif text-center text-[28px] font-normal leading-[1.15] text-ink md:text-[32px]">
         Create your account

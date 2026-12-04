@@ -58,9 +58,9 @@ export async function generateMetadata({
   } catch (err) {
     if (!(err instanceof AuthRequiredError)) throw err;
   }
-  if (!collection) return { title: 'Collection — Tennis World' };
+  if (!collection) return { title: 'Collection — The Tennis Map' };
   return {
-    title: `${collection.name} — Saved — Tennis World`,
+    title: `${collection.name} — Saved — The Tennis Map`,
     description: `Courts in your “${collection.name}” collection.`,
   };
 }
