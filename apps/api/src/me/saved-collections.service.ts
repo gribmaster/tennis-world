@@ -6,10 +6,12 @@ import {
 import { Prisma } from '@prisma/client';
 import type { CollectionDTO } from '@tennis/contracts';
 import { PrismaService } from '../prisma/prisma.service';
+import { collectionAccessMap } from '../collections/collection-access';
 import {
   collectionSelect,
   toCollectionDTO,
 } from '../collections/collections.mapper';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SavedCollectionsService — the authenticated user's individual saved editorial
@@ -34,7 +36,10 @@ import {
 
 @Injectable()
 export class SavedCollectionsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly entitlements: EntitlementsService,
+  ) {}
 
   /**
    * GET /v1/me/saved-collections — the authed user's saved editorial collections
@@ -45,6 +50,9 @@ export class SavedCollectionsService {
    * Only PUBLISHED collections are returned: a collection that was saved then
    * unpublished drops out of the list (Collection's equivalent of Court's
    * `status: published` is the boolean `isPublished`).
+   *
+   * `viewerHasAccess` (TASK_95) is computed for the whole list in one extra grouped
+   * query (`collectionAccessMap`) — never one query per collection.
    */
   async listSavedCollections(userId: string): Promise<CollectionDTO[]> {
     const rows = await this.prisma.savedCollection.findMany({
@@ -52,7 +60,15 @@ export class SavedCollectionsService {
       orderBy: { savedAt: 'desc' },
       select: { collection: { select: collectionSelect } },
     });
-    return rows.map((row) => toCollectionDTO(row.collection));
+    const access = await this.entitlements.getAccess(userId);
+    const accessByCollection = await collectionAccessMap(
+      this.prisma,
+      access,
+      rows.map((row) => row.collection.id),
+    );
+    return rows.map((row) =>
+      toCollectionDTO(row.collection, accessByCollection.get(row.collection.id) ?? true),
+    );
   }
 
   /**
@@ -95,7 +111,9 @@ export class SavedCollectionsService {
       throw err;
     }
 
-    return toCollectionDTO(collection);
+    const access = await this.entitlements.getAccess(userId);
+    const accessByCollection = await collectionAccessMap(this.prisma, access, [collection.id]);
+    return toCollectionDTO(collection, accessByCollection.get(collection.id) ?? true);
   }
 
   /**

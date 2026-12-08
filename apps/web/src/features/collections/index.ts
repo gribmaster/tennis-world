@@ -34,3 +34,7 @@ export type {
   CollectionSaveState,
   UseCollectionSaveStateOptions,
 } from './CollectionSaveHeart';
+
+// TASK_95 item 5 — the /membership "Collections" marketing showcase.
+export { MembershipCollections } from './MembershipCollections';
+export type { MembershipCollectionsProps } from './MembershipCollections';

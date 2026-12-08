@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import type { CollectionDTO } from '@tennis/contracts';
 import { PendingCardLink } from '@/components/navigation';
+import { LockGlyph } from '@/components/court';
 
 // CollectionCard — the Featured strip / Saved-tab editorial-collections tile. Restyled
 // for TASK_60 (v3): desktop grows to a 3-column 260px-tall card, the arrow affordance can
@@ -106,6 +107,19 @@ export function CollectionCard({
       >
         {countLabel}
       </span>
+
+      {/* Closed-lock chip, top-right (TASK_95 item B3) — only when at least one member
+          court needs a map this viewer hasn't bought. No "open lock" for an accessible
+          collection — nothing renders here then. */}
+      {!collection.viewerHasAccess ? (
+        <span
+          role="img"
+          aria-label="Locked collection"
+          className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-pill bg-ink/50 text-paper backdrop-blur-[8px] md:right-2.5 md:top-2.5"
+        >
+          <LockGlyph />
+        </span>
+      ) : null}
 
       <span
         className={

@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { CollectionDTO } from '@tennis/contracts';
 import { PrismaService } from '../prisma/prisma.service';
+import type { EditionAccess } from '../entitlements/edition-access';
+import { collectionAccessMap } from './collection-access';
 import type { CollectionListQuery } from './collections.dto';
 import { collectionSelect, toCollectionDTO } from './collections.mapper';
 
@@ -30,8 +32,13 @@ import { collectionSelect, toCollectionDTO } from './collections.mapper';
 export class CollectionsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** GET /v1/collections — ordered list of collection summaries. */
-  async list(query: CollectionListQuery): Promise<CollectionDTO[]> {
+  /**
+   * GET /v1/collections — ordered list of collection summaries, viewer-aware
+   * (TASK_95). `access` (the caller's `EntitlementsService.getAccess` result) drives
+   * `viewerHasAccess`, computed for the WHOLE list in one extra grouped query via
+   * `collectionAccessMap` — never one query per collection.
+   */
+  async list(query: CollectionListQuery, access: EditionAccess): Promise<CollectionDTO[]> {
     const rows = await this.prisma.collection.findMany({
       select: collectionSelect,
       orderBy: { sortOrder: 'asc' },
@@ -41,11 +48,18 @@ export class CollectionsService {
       ...(query.limit !== undefined ? { take: query.limit } : {}),
     });
 
-    return rows.map(toCollectionDTO);
+    const accessByCollection = await collectionAccessMap(
+      this.prisma,
+      access,
+      rows.map((row) => row.id),
+    );
+    return rows.map((row) =>
+      toCollectionDTO(row, accessByCollection.get(row.id) ?? true),
+    );
   }
 
-  /** GET /v1/collections/:slug — single collection, or 404 if none matches. */
-  async getBySlug(slug: string): Promise<CollectionDTO> {
+  /** GET /v1/collections/:slug — single collection, viewer-aware, or 404 if none matches. */
+  async getBySlug(slug: string, access: EditionAccess): Promise<CollectionDTO> {
     const row = await this.prisma.collection.findUnique({
       where: { slug },
       select: collectionSelect,
@@ -53,6 +67,7 @@ export class CollectionsService {
     if (!row) {
       throw new NotFoundException(`Collection "${slug}" not found.`);
     }
-    return toCollectionDTO(row);
+    const accessByCollection = await collectionAccessMap(this.prisma, access, [row.id]);
+    return toCollectionDTO(row, accessByCollection.get(row.id) ?? true);
   }
 }

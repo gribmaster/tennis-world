@@ -4,6 +4,8 @@ import { EntitlementsModule } from '../entitlements/entitlements.module';
 import { BUNDLE_CONFIG, loadBundleConfig } from './bundle.config';
 import { EditionsController } from './editions.controller';
 import { EditionsService } from './editions.service';
+import { EditionWaitlistController } from './edition-waitlist.controller';
+import { EditionWaitlistService } from './edition-waitlist.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // EditionsModule (TASK_86) — the PUBLIC edition surface: GET /v1/editions only.
@@ -25,10 +27,11 @@ import { EditionsService } from './editions.service';
 
 @Module({
   imports: [AuthModule, EntitlementsModule],
-  controllers: [EditionsController],
+  controllers: [EditionsController, EditionWaitlistController],
   providers: [
     { provide: BUNDLE_CONFIG, useFactory: () => loadBundleConfig() },
     EditionsService,
+    EditionWaitlistService,
   ],
   exports: [EditionsService, BUNDLE_CONFIG],
 })

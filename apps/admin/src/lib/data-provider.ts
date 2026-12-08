@@ -43,6 +43,14 @@ export const dataProvider: DataProvider = {
     if (q) params.set('q', q);
     const status = findFilterValue(filters, 'status');
     if (status) params.set('status', status);
+    const editionId = findFilterValue(filters, 'editionId');
+    if (editionId) params.set('editionId', editionId);
+    const countryId = findFilterValue(filters, 'countryId');
+    if (countryId) params.set('countryId', countryId);
+    const regionId = findFilterValue(filters, 'regionId');
+    if (regionId) params.set('regionId', regionId);
+    const sort = findFilterValue(filters, 'sort');
+    if (sort) params.set('sort', sort);
 
     const res = await apiFetch<AdminCourtListResponseDTO>(`/admin/courts?${params.toString()}`);
     return { data: res.items as unknown as TData[], total: res.total };

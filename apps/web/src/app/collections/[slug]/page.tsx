@@ -4,6 +4,8 @@ import { AppShell } from '@/components/layout';
 import {
   CollectionDetailShell,
   CollectionCourtsGrid,
+  CollectionLockedBanner,
+  buildCollectionLockBannerText,
   type CollectionMapCta,
 } from '@/features/collection-detail';
 import { courtDisplay } from '@/components/court';
@@ -25,15 +27,23 @@ import { getViewerAuthState } from '@/lib/session.server';
 // presentational (or, for the shell, client-side state-only) and never fetch.
 //
 // Repository methods used (all pre-existing — no repository/contract changes):
-//   • repositories.collections.getBySlug(slug)        → CollectionDTO | null
-//   • repositories.courts.list({ collection: slug })  → CourtSummaryDTO[]
+//   • protectedRepos.collections.getBySlug(slug)      → CollectionDTO | null
+//   • protectedRepos.courts.list({ collection: slug }) → CourtSummaryDTO[]
 //   • protectedRepos.saved.getSavedCourts()           → seeds each CourtCard's bookmark
 //   • protectedRepos.saved.getSavedEditorialCollections() → seeds the collection's own
 //     save state (TASK_60 — added to the same protected `Promise.all` as the other two)
 //
-// AUTH: this page is PUBLIC. The protected block degrades on `AuthRequiredError` to an
-// empty saved set + `signedIn:false` (never a redirect, never a crash) — the same
-// pattern `app/page.tsx` / `app/map/page.tsx` use.
+// AUTH: this page is PUBLIC — a guest reaches it and gets a safe, redacted read, never a
+// redirect. The protected `saved` block degrades on `AuthRequiredError` to an empty saved
+// set + `signedIn:false` — the same pattern `app/page.tsx` / `app/map/page.tsx` use.
+// VIEWER-AWARE READS (TASK_95B): `collections.getBySlug` and `courts.list` both now go
+// through the SAME request-scoped `protectedRepos` instead of the cookie-less `repositories`
+// singleton — `CollectionDTO.viewerHasAccess` (TASK_95) and each court's own
+// `viewerHasAccess` (TASK_88) are viewer-dependent, and `getRepositoriesForRequest()`
+// degrades an anonymous request to the identical anonymous read anyway, so this is free for
+// a guest and correct for a signed-in owner. `generateMetadata`'s OWN `getBySlug` call stays
+// on the bare singleton — it only reads `name`/`description` for the title, which carry no
+// per-viewer masking.
 //
 // MAP CTA (TASK_60 decision 7): computed ONCE here from the real per-viewer masking
 // result (`courtDisplay(...).masked`) and `signedIn`, then handed to `CollectionDetailShell`
@@ -43,6 +53,13 @@ import { getViewerAuthState } from '@/lib/session.server';
 // `overHero` (TASK_60) — the mobile hero is now a FULL-BLEED image under the pill nav,
 // like Court Detail's; `CollectionDetailShell` adds back the nav-offset padding at md+
 // itself, where the hero is no longer full-bleed.
+//
+// LOCKED BANNER (TASK_95 item 4) — `collection.viewerHasAccess` (the API's own
+// per-collection teaser flag) gates a banner above the grid naming the map(s) this
+// viewer needs, via `listEditions()` + `buildCollectionLockBannerText`. This is
+// independent of `mapCta` above and of each court's own masking (TASK_88, unchanged) —
+// the collection's member courts are never hidden, only the collection is flagged as
+// not-fully-open.
 
 export async function generateMetadata({
   params,
@@ -66,17 +83,21 @@ export default async function CollectionDetailPage({
 }) {
   const { slug } = await params;
 
-  const collection = await repositories.collections.getBySlug(slug);
+  // Request-scoped, cookie-carrying repos (TASK_95B) — built ONCE per request and reused
+  // for every viewer-dependent read below (the collection itself, its member courts, and
+  // the editions lookup the lock banner needs), so a real owner's session reaches all of
+  // them, not just the protected saved/user reads further down.
+  const protectedRepos = await getRepositoriesForRequest();
+
+  const collection = await protectedRepos.collections.getBySlug(slug);
   if (!collection) {
     // Renders the framework 404 — no custom not-found page needed.
     notFound();
   }
 
-  const protectedRepos = await getRepositoriesForRequest();
-
   // Courts that belong to this collection. `CourtFilter.collection` takes the
   // collection slug and resolves membership in the data layer.
-  const courts = await repositories.courts.list({ collection: slug });
+  const courts = await protectedRepos.courts.list({ collection: slug });
 
   // Protected read — degrades for a logged-out visitor on this public page, exactly like
   // `app/page.tsx`'s own block. TASK_60 added `getSavedEditorialCollections()` to this
@@ -115,6 +136,22 @@ export default async function CollectionDetailPage({
   const anyMasked = courts.some((court) => courtDisplay(court).masked);
   const mapCta: CollectionMapCta = !signedIn ? 'guest' : anyMasked ? 'unlock' : 'map';
 
+  // TASK_95 item 4 — the "unlock to open every court" banner, built once here from
+  // `collection.viewerHasAccess` and the masked courts' own `editionSlug`s, resolved
+  // against `listEditions()`. A failed editions read degrades to a generic line
+  // (`buildCollectionLockBannerText`) rather than breaking the page.
+  let lockBannerText: string | null = null;
+  if (!collection.viewerHasAccess) {
+    const maskedEditionSlugs = courts
+      .filter((court) => courtDisplay(court).masked)
+      .map((court) => court.editionSlug);
+    const editionsResponse = await protectedRepos.courts.listEditions().catch(() => null);
+    lockBannerText = buildCollectionLockBannerText(
+      maskedEditionSlugs,
+      editionsResponse?.editions ?? null,
+    );
+  }
+
   return (
     <AppShell overHero viewer={navViewerFrom({ signedIn, isMember })}>
       <CollectionDetailShell
@@ -135,6 +172,12 @@ export default async function CollectionDetailPage({
             </div>
             <div className="mx-5 my-5 h-px bg-hairline md:hidden" />
           </>
+        ) : null}
+
+        {lockBannerText ? (
+          <div className="px-5 pt-5 md:px-0 md:pt-0">
+            <CollectionLockedBanner text={lockBannerText} />
+          </div>
         ) : null}
 
         <CollectionCourtsGrid courts={courts} savedCourtIds={savedCourtIds} signedIn={signedIn} />

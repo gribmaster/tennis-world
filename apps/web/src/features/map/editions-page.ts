@@ -30,3 +30,41 @@ export function orderEditions(editions: readonly EditionDTO[]): EditionDTO[] {
     return groupDiff !== 0 ? groupDiff : a.sortOrder - b.sortOrder;
   });
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Waiting-list auto-join (TASK_96) — `/map?notify=<slug>`, reached after a
+// guest taps "Notify me" on a `WaitlistButton`, signs up, and is redirected
+// back here. Both helpers are pure so `verify-web-waitlist.ts` can exercise
+// them without rendering the page.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The query string to redirect to `/courts` with, EXCLUDING `notify` — the
+ * old `?q=`/filter-chip redirect rule (`toQueryString` above) must not fire
+ * just because `notify` is present; `/map` is the editions page and stays put
+ * for that param (decision 8). Any OTHER param still triggers the redirect,
+ * same as before.
+ */
+export function redirectQueryString(
+  params: Record<string, string | string[] | undefined>,
+): string {
+  const { notify: _notify, ...rest } = params;
+  return toQueryString(rest);
+}
+
+/**
+ * Resolve `?notify=<slug>` to a slug worth auto-joining: must name a REAL
+ * edition that is currently `coming_soon` (an unknown slug, or one that's
+ * since gone `live`, is silently ignored — never an error). `null` editions
+ * (a failed `listEditions()` read) also resolves to `undefined`.
+ */
+export function resolveAutoJoinSlug(
+  notify: string | string[] | undefined,
+  editions: readonly EditionDTO[] | null,
+): string | undefined {
+  if (typeof notify !== 'string' || notify.length === 0 || !editions) {
+    return undefined;
+  }
+  const match = editions.find((edition) => edition.slug === notify);
+  return match && groupFor(match) === 'coming_soon' ? match.slug : undefined;
+}

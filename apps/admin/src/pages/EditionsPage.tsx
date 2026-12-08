@@ -14,6 +14,7 @@ import {
   Typography,
   message,
 } from 'antd';
+import { Link } from 'react-router';
 import type { AdminCountryDTO, AdminEditionDTO, EditionStatus } from '@tennis/contracts';
 import { ApiErrorAlert } from '../components/ApiErrorAlert';
 import { ApiError } from '../lib/api-error';
@@ -143,7 +144,11 @@ export function EditionsPage() {
         pagination={false}
         style={{ marginBottom: 32 }}
         columns={[
-          { title: 'Name', dataIndex: 'name', key: 'name' },
+          {
+            title: 'Name',
+            key: 'name',
+            render: (_, row) => <Link to={`/courts?editionId=${row.id}`}>{row.name}</Link>,
+          },
           { title: 'Slug', dataIndex: 'slug', key: 'slug' },
           {
             title: 'Status',
@@ -171,6 +176,7 @@ export function EditionsPage() {
           },
           { title: 'Countries', dataIndex: 'countryCount', key: 'countryCount' },
           { title: 'Courts published', dataIndex: 'publishedCourtCount', key: 'publishedCourtCount' },
+          { title: 'Draft', dataIndex: 'draftCourtCount', key: 'draftCourtCount' },
           {
             title: 'Free',
             key: 'free',
@@ -184,6 +190,11 @@ export function EditionsPage() {
             },
           },
           { title: 'Premium', dataIndex: 'lockedCourtCount', key: 'lockedCourtCount' },
+          {
+            title: 'Waiting',
+            key: 'waitlistCount',
+            render: (_, row) => <Link to={`/waitlist?editionId=${row.id}`}>{row.waitlistCount}</Link>,
+          },
           { title: 'Sort order', dataIndex: 'sortOrder', key: 'sortOrder' },
           {
             title: '',

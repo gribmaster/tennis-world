@@ -115,3 +115,17 @@ export function courtAccessTag(court: CourtSummaryDTO): CourtAccessTag {
   if (!court.isLocked) return 'free';
   return courtDisplay(court).masked ? 'premium' : null;
 }
+
+/**
+ * The lock-mark glyph a court card/row shows bottom-right (TASK_95 item 8): a closed
+ * lock for a court masked for this viewer, an open lock for a premium court the viewer
+ * already owns, or `null` for a free court (no mark at all). Distinct from
+ * `courtAccessTag` above — that tag's FREE/PREMIUM/none rules are UNCHANGED by this; this
+ * is a second, independent indicator, not a replacement.
+ */
+export type CourtLockState = 'locked' | 'unlocked' | null;
+
+export function courtLockState(court: CourtSummaryDTO): CourtLockState {
+  if (!court.isLocked) return null;
+  return court.viewerHasAccess ? 'unlocked' : 'locked';
+}

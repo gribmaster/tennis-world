@@ -13,9 +13,12 @@ export type { CourtCardSaveButtonProps } from './CourtCardSaveButton';
 export { SurfaceChip } from './SurfaceChip';
 export type { SurfaceChipProps } from './SurfaceChip';
 
-export { PremiumBadge } from './PremiumBadge';
+export { PremiumBadge, LockGlyph } from './PremiumBadge';
 
 export { FreeBadge } from './FreeBadge';
+
+export { CourtLockMark } from './CourtLockMark';
+export type { CourtLockMarkProps } from './CourtLockMark';
 
 export { CourtImage } from './CourtImage';
 export type { CourtImageProps } from './CourtImage';
@@ -26,5 +29,6 @@ export {
   courtCategoryTags,
   courtCardLabels,
   courtAccessTag,
+  courtLockState,
 } from './court-display';
-export type { CourtDisplay, CourtAccessTag } from './court-display';
+export type { CourtDisplay, CourtAccessTag, CourtLockState } from './court-display';

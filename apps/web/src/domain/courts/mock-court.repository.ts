@@ -19,6 +19,7 @@ import type {
   CourtDTO,
   CourtSummaryDTO,
   EditionDTO,
+  EditionWaitlistJoinDTO,
   EditionsResponseDTO,
   ExactLocationDTO,
   MapPinDTO,
@@ -92,6 +93,14 @@ const MOCK_EDITIONS = [
   sortOrder: number;
   priceCents: number | null;
 }>;
+
+// TASK_96 — the mock "notify me" waiting list. MODULE-level (not an instance
+// field) because `getRepositories()` (src/domain/index.ts) constructs a FRESH
+// `MockCourtRepository` on every call — an instance field would forget a join
+// the moment that instance was discarded. Same documented limitation as every
+// other mock mutation seam in this codebase (MockSavedRepository's folders,
+// etc.): demo-only, in-memory, resets across a dev-server reload/new process.
+const mockWaitlistedEditionIds = new Set<string>();
 
 /** Same label format as the API (`editions.service.ts`): whole euros, no decimals. */
 function formatPriceLabel(amountCents: number): string {
@@ -250,9 +259,39 @@ export class MockCourtRepository implements CourtRepository {
           locked,
         },
         previewImageUrl: firstFree?.heroImageUrl ?? null,
+        // TASK_96 — true only for a coming_soon edition the mock viewer joined.
+        waitlisted: edition.status === 'coming_soon' && mockWaitlistedEditionIds.has(edition.id),
       };
     });
     return { editions, bundle: null };
+  }
+
+  /**
+   * TASK_96 mock mirror of `POST /v1/editions/:slug/waitlist`. Mock mode has no
+   * auth/session (Decision #11 — see `getExactLocation`'s header), so there is
+   * no real per-user email to record; this only tracks "joined or not" for the
+   * single mock viewer. Unknown slug / non-`coming_soon` edition throws, same
+   * shape of failure the HTTP repo surfaces as `HttpError` (404/409).
+   */
+  async joinEditionWaitlist(slug: string): Promise<EditionWaitlistJoinDTO> {
+    const edition = MOCK_EDITIONS.find((e) => e.slug === slug);
+    if (!edition) {
+      throw new Error(`Edition "${slug}" not found.`);
+    }
+    if (edition.status !== 'coming_soon') {
+      throw new Error('This map is already available.');
+    }
+    mockWaitlistedEditionIds.add(edition.id);
+    return { joined: true };
+  }
+
+  /** TASK_96 mock mirror of `DELETE /v1/editions/:slug/waitlist`. Idempotent. */
+  async leaveEditionWaitlist(slug: string): Promise<EditionWaitlistJoinDTO> {
+    const edition = MOCK_EDITIONS.find((e) => e.slug === slug);
+    if (edition) {
+      mockWaitlistedEditionIds.delete(edition.id);
+    }
+    return { joined: false };
   }
 
   private matchesQuery(court: MockCourt, q: string): boolean {

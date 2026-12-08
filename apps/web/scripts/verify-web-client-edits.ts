@@ -259,6 +259,7 @@ function makeEdition(overrides: Partial<EditionDTO> & Pick<EditionDTO, 'slug' | 
     price: null,
     courts: { total: 0, open: 0, locked: 0 },
     previewImageUrl: null,
+    waitlisted: false,
     ...overrides,
   };
 }

@@ -102,7 +102,11 @@ repo-wide guard that every `<AppShell>` passes `viewer` not `signedIn`, the `/ma
 the locked Court Detail page's no-real-blurb/no-retired-copy guards, the `/courts`
 guest-gate static scan, `generateMetadata`'s locked-branch pure function, and the API's
 `prompt=select_account` text scan; extended by TASK_94 for the removed "Gallery"
-thumbnail-strip guard and the hero zoom button/"All photos" button checks).
+thumbnail-strip guard and the hero zoom button/"All photos" button checks),
+`verify:web-waitlist` (TASK_96 — `resolveWaitlistButtonState`'s truth table, the guest
+sign-up redirect URL builder, `resolveAutoJoinSlug`'s valid/live/unknown/empty cases,
+`redirectQueryString`'s `notify`-is-excluded rule, and static scans: no write inside
+`/map`'s server component, no button nested in an anchor, the exact required copy).
 
 `pnpm --filter @tennis/api …`: `verify:effective-entitlement`, `verify:exact-location`,
 `verify:billing-checkout`, `verify:billing-rate-limit`, `verify:stripe-webhook`,
@@ -129,14 +133,22 @@ ownership; collections/saved-courts edition-scoped locking; `GET /v1/me`'s
 `ownedEditionSlugs`/`ownsAllEditions`; `GET /v1/editions`'s owned/purchasable/price/
 counts/previewImageUrl/bundle; the `Entitlement` CHECK + FK constraints; and the
 `DEV_FORCE_MEMBERSHIP` mapping via spawned child instances; same skip policy, run with
-`COURT_IMAGE_STORAGE=local`).
+`COURT_IMAGE_STORAGE=local`), `verify:edition-waitlist` (TASK_96, 54 checks — 401 guest;
+join/leave idempotency and the account-email normalization; the `coming_soon`-only 409
+gate + unknown-slug 404; `GET /v1/editions`'s per-viewer `waitlisted`; the admin list's
+`editionId`/`q` filters + pagination + newest-first ordering + auth/role gate +
+`Cache-Control: no-store`; `GET /v1/admin/editions`'s `waitlistCount`; admin delete; the
+CSV export's headers/quoting/`=`-prefix injection guard (seeded via a direct DB insert)
+and the 413-cap pure function; and that deleting the fixture `User` leaves its entry with
+`userId` null).
 
 `pnpm --filter @tennis/admin …`: `verify:admin-ui` (TASK_74 + TASK_77 + TASK_78 + TASK_80 +
-TASK_82 + TASK_91, 214 checks — the maps-link parser, the slug helper against the API's own
-`slugify`, the data-provider's request mapping, the serial upload queue, a source scan for
-token persistence/`dangerouslySetInnerHTML`/`window.confirm`/`window.alert`, an env-var name
-scan, the court-import flows, and the Maps page (§13 "Admin UI: Maps page")). Pure logic only — needs no
-running API.
+TASK_82 + TASK_91 + TASK_96, 229 checks — the maps-link parser, the slug helper against
+the API's own `slugify`, the data-provider's request mapping, the serial upload queue, a
+source scan for token persistence/`dangerouslySetInnerHTML`/`window.confirm`/
+`window.alert`, an env-var name scan, the court-import flows, the Maps page (§13 "Admin UI:
+Maps page"), and the Waiting-list page/route/sidebar entry + the Maps page's "Waiting"
+column (§13 "Waiting list (TASK_96)")). Pure logic only — needs no running API.
 
 Most harnesses need a running API (and some a seeded DB); each script's header comment
 states its own prerequisites. Touching UI pending/back-navigation ⇒ run
@@ -1117,9 +1129,11 @@ TASK_85/86/87/87B above are the API side; this is the web side, same deploy.
   "My collections" strip — all three retired. The tile-grid layout this TASK_90 section
   originally describes (MAPS large tile + SAVED/COLLECTIONS small tiles) was ITSELF
   replaced by TASK_93 item 11 (a saved-places list + a collection card + settings/lists/
-  sign-out rows) — see §13 "Client edits (TASK_93)" below for the current shape. The
-  MAPS-count rule, the owner/non-owner split, and the "My maps" modal described in the
-  rest of this section are UNCHANGED by that redesign.
+  sign-out rows) — see §13 "Client edits (TASK_93)" below for that shape, and "Client
+  edits (TASK_95)" further below for the current one (the owner-only "lists" row is gone;
+  a "Collections" section shown to every viewer replaces it). The MAPS-count rule, the
+  owner/non-owner split, and the "My maps" modal described in the rest of this section
+  are UNCHANGED by either redesign.
 - **MAPS count** = editions in `GET /v1/editions` with `owned && status === 'live'` — an
   all-access owner is never shown a count that includes a `coming_soon` edition they
   technically "own" through the bundle but can't yet open. The pure derivation
@@ -1249,9 +1263,10 @@ reuse existing components/data, change markup/copy/ordering only. Full task doc:
   in" line, and "Court hire is paid separately." `/profile` is ONE centred column at
   every width now (`ProfileHeader`: avatar/name/email/status-chip, no edit-profile pill
   — reachable instead via `ProfileTiles`' "Account settings" row; `ProfileTiles`: a
-  "Saved places" list, an owner/free collection card, and settings/lists/sign-out rows)
-  — see §13 "Profile (TASK_90)" above for what carried over unchanged (the MAPS-count
-  rule, the "My maps" modal).
+  "Saved places" list, an owner/free collection card, and settings/lists/sign-out rows —
+  TASK_95 below replaces the owner-only "lists" row with a "Collections" section shown to
+  every viewer) — see §13 "Profile (TASK_90)" above for what carried over unchanged (the
+  MAPS-count rule, the "My maps" modal).
 - **Not now** (flagged, not built — needs a model/content change out of this task's
   scope): Book/Call/Website buttons + a full street address (no phone/website/booking/
   address fields exist); a neutral URL/slug for locked courts (needs an opaque public id
@@ -1271,3 +1286,278 @@ reuse existing components/data, change markup/copy/ordering only. Full task doc:
   `verify:web-nav-courts-map`, `verify:web-editions`, `verify:web-profile-tiles`,
   `verify:web-billing`, `verify:api-parity`, `verify:google-oauth`.
 - TASK_94: no thumbnail strip; hero tap opens the lightbox.
+
+### Client edits (TASK_95)
+
+Collections gain a viewer-aware access flag, a clickable Location tile, and lock marks
+on court cards; the owner-only "My lists" row on Profile is replaced by a Collections
+section shown to every viewer. One additive API/contracts field (no Prisma change).
+
+- **`CollectionDTO.viewerHasAccess: boolean`** (additive, required) — true iff every
+  PUBLISHED court in the collection satisfies `canOpenCourt` (TASK_86) for this viewer;
+  an empty collection is `true`. Computed server-side, viewer-aware (`OptionalAuthGuard`,
+  `Cache-Control: private, no-store`), in ONE extra grouped query per request
+  (`collections/collection-access.ts`'s `collectionAccessMap`) — never one query per
+  collection. This is a TEASER signal on the collection as a whole; it does NOT change
+  which member courts a collection page shows or masks — each court is still masked
+  individually by its own `viewerHasAccess` (TASK_88), unchanged. Shared by the public
+  `GET /v1/collections[/:slug]` and `GET /v1/me/saved-collections`.
+- **Lock chip on collection cards** (`CollectionCard`, `CuratedCollectionCard`, and so the
+  Featured strip which is built on `CollectionCard`): a small closed-lock chip top-right
+  on the cover when `!viewerHasAccess`; nothing when the collection is fully open — there
+  is no "open lock" reading for a collection. Reuses `PremiumBadge`'s own `LockGlyph`
+  (now exported), not a new asset. Accessible name "Locked collection".
+- **Collection detail banner** (`app/collections/[slug]/page.tsx`,
+  `CollectionLockedBanner`): when `!collection.viewerHasAccess`, a banner above the
+  courts grid — "Unlock `<Name> Map`[, `<Name> Map`] to open every court in this
+  collection." (`buildCollectionLockBannerText`, `features/collection-detail/
+  collection-lock-banner.ts`) — names come from the MASKED courts' own `editionSlug`,
+  resolved against `listEditions()`, distinct and sorted by each edition's `sortOrder`;
+  a failed `listEditions()` read, or a slug that resolves to nothing, degrades to one
+  generic line, never a raw slug or a court name. A `PendingLink` "Unlock the map" button
+  goes to `/membership`.
+- **Membership "Collections" showcase** (`/membership`, below the benefit rows and above
+  the terms line): `MembershipCollections` (`features/collections`), a client island
+  over the page's own `repositories.collections.list()` read (editorial only) — a grid
+  (2 cols mobile / 3 desktop) of the first 6 collections, with a purely-local "Load more"
+  revealing the next 6 at a time (no pending primitive — CLAUDE.md §4 rule 10; it reveals
+  already-fetched data, fetches nothing, navigates nowhere). Hidden once everything is
+  shown; no button at all for ≤ 6; a failed page-level read degrades to no section.
+- **Profile "Collections" section** (`ProfileCollectionsSection`, rendered directly under
+  "Saved places" — see the reordered section list below) REPLACES the TASK_93 owner-only
+  "My lists" row and is shown to EVERY viewer, free or owner. Same visual shape as "Saved
+  places": a heading + "View all" → `/saved?tab=collections`, rows with a 56×56
+  thumbnail, name, subline, chevron. Two independent, labelled groups (max 3 rows each,
+  rendered only when non-empty): "Your lists" (`getSavedCollections()` — the viewer's OWN
+  folders, → `/saved/collections/{slug}`) and "Saved collections"
+  (`getSavedEditorialCollections()` — editorial collections the viewer saved, →
+  `/collections/{slug}`, subline gains " · Locked" when `!viewerHasAccess`). Both groups
+  empty → one calm line pointing at Saved, no rows. `ProfileTiles`' section order is now:
+  the collection card (owner/free) → "Saved places" → "Collections" → the settings/
+  Purchase-details/sign-out rows.
+- **Clickable Location** (`CourtDetailLocationPreview`, the `v2` UNLOCKED branch only):
+  the whole map-box tile becomes `<a href={exactLocation.directionsUrl} target="_blank"
+  rel="noopener noreferrer">` — the SAME server-built link the Route button uses, never
+  re-derived from coordinates — whenever one exists; the map inside renders
+  `interactive={false}` (no drag/zoom/scroll) so a tap always reaches the anchor instead
+  of a map gesture. No `directionsUrl` (mock mode, or no `mapLinkUrl` on the court) ⇒ the
+  tile stays a plain, non-link `<div>`. The `v2` LOCKED branch (grey tile) is unchanged
+  and renders no link at all; the pre-existing `rail` variant (the locked page's own
+  single-column block) is untouched.
+- **Lock mark on court cards** (`CourtLockMark`, `components/court`), bottom-right,
+  driven by a new pure helper `courtLockState(court)` next to `courtAccessTag` in the
+  SAME file (`court-display.ts`) — independent of that tag's FREE/PREMIUM/none rule,
+  which is unchanged: masked court → closed lock; premium court the viewer OWNS
+  (`isLocked && viewerHasAccess`) → open lock; free court → nothing. `'tile'` variant: a
+  paper-coloured glyph on a small `bg-ink/50` chip over the photo. `'row'` variant: a
+  plain ink-coloured glyph beside the save button. Accessible names "Locked court" /
+  "Unlocked court".
+- `pnpm --filter @tennis/api verify:collection-access` is the new per-collection-access
+  test coverage (guest/free/owner-of-one/owner-of-all/empty/free-only, plus the
+  `Cache-Control` header) — spawns its own child API instance with
+  `DEV_FORCE_MEMBERSHIP` unset, same idiom as `verify-edition-access.ts`'s spawned-child
+  section, so this script's own scenarios are unaffected by whatever the primary dev
+  instance's `.env` has set. `pnpm --filter @tennis/web verify:web-collections` covers
+  `courtLockState`, `buildCollectionLockBannerText`, the Membership/Profile sections'
+  structure, and the clickable-location/lock-chip static scans — see §2. Regression:
+  `verify:api-parity` (collection `viewerHasAccess` is now part of the compared shape),
+  `verify:web-editions`, `verify:web-profile-tiles`, `verify:web-client-edits`,
+  `verify:ux-pending-states`, `verify:web-nav-courts-map`, `verify:editions`,
+  `verify:edition-access`.
+
+### Waiting list (TASK_96)
+
+A "notify me" sign-up for a `coming_soon` edition — collects an email so an operator can
+announce the eventual launch. **We send no email ourselves** (no mailer is wired, no
+Mailchimp integration): this is sign-up + admin list/export only.
+
+- **New table `EditionWaitlistEntry`** (migration `20261208100000_add_edition_waitlist`,
+  fully additive — no column added to any existing table): `id`, `editionId` → `Edition`
+  (`onDelete: Restrict`, the same guarantee every other Edition FK in this schema
+  carries), `email` (always the signed-in account's own email, stored lower-cased +
+  trimmed — never taken from a request body), `userId` → `User` **nullable,
+  `onDelete: SetNull`**, `createdAt` (doubles as the join/consent timestamp).
+  `@@unique([editionId, email])` makes a repeat join idempotent at the DB level, not just
+  in the service; `@@index([editionId, createdAt])` backs the admin list's per-edition,
+  newest-first read.
+- **Only a `coming_soon` edition accepts a join** — `EditionWaitlistService.join`
+  (`apps/api/src/editions/edition-waitlist.service.ts`) 409s
+  `{ message: 'This map is already available.' }` for a `live` edition, 404s an unknown
+  slug. **Entries are KEPT once an edition goes live** (an operator needs them to
+  announce the launch) — `leave` is deliberately NOT gated on status, so a user can still
+  remove their own stale entry at any time. **If the account is later deleted, the entry
+  is KEPT too, with `userId` set to null** (the migration's `SET NULL` rule) — an admin
+  erase-on-request deletes the row directly (`DELETE /v1/admin/waitlist/:id`); nothing
+  does so automatically.
+- **Public API, session required** (`EditionWaitlistController`, `@Controller('editions')`
+  — a SEPARATE controller from `EditionsController`'s `OptionalAuthGuard` one, the same
+  one-prefix-two-controllers idiom `MeController`/`CollectionsController` already use
+  under `me`):
+  - `POST /v1/editions/:slug/waitlist` → 200 `{ joined: true }`, idempotent, no body.
+  - `DELETE /v1/editions/:slug/waitlist` → 200 `{ joined: false }`, idempotent, no body.
+  - Not signed in → 401. **No rate limiter and no `AdminMutationLogger`-style log line**
+    on either route — there is no existing throttling idiom for a plain
+    `/v1/me/*`-shaped authed mutation (billing/reviews each built their own specifically
+    because of Stripe/abuse-prone free text; this endpoint isn't that), and the mutation
+    logger is an admin-only pattern; ordinary request logging is what every other
+    `/v1/me/*` write already relies on, so this follows suit rather than inventing
+    something new.
+  - `GET /v1/editions`'s `EditionDTO` gains **additive, required** `waitlisted: boolean`
+    — true only when the signed-in viewer has an entry for THAT edition; always `false`
+    for a guest, and always `false` for a non-`coming_soon` edition even if a stale entry
+    exists (an edition that went live keeps its entries, but nothing about "already
+    launched" should still read as "waiting"). Computed with one extra grouped query
+    (`EditionWaitlistService.waitlistedEditionIds`), never one query per edition.
+- **Admin API** (existing admin session/guard, `Cache-Control: no-store`,
+  `apps/api/src/admin/waitlist/`):
+  - `AdminEditionDTO` gains additive `waitlistCount: number` — one grouped query on the
+    list (`AdminEditionsService.waitlistCountsByEdition`), never N+1.
+  - `GET /v1/admin/waitlist?editionId=&q=&page=&pageSize=` (pageSize ≤ 100, default 25,
+    `q` = case-insensitive contains on email) → `{ items: [{ id, email,
+    edition: {id,slug,name}, hasAccount, createdAt }], page, pageSize, total }`,
+    newest first. `hasAccount` is `userId !== null` (flips to `false` once the account is
+    deleted, per the `SET NULL` rule above).
+  - `DELETE /v1/admin/waitlist/:id` → 204, logged via `logAdminMutation` like every other
+    admin mutation (GDPR erase-on-request). Unknown id → 404.
+  - `GET /v1/admin/waitlist/export.csv?editionId=&q=` → `text/csv; charset=utf-8`,
+    `Content-Disposition: attachment; filename="waitlist[-<slug>]-<YYYY-MM-DD>.csv"`,
+    columns `email,map,joined_at` (ISO), every matching row (no paging), **413 above
+    `WAITLIST_CSV_EXPORT_MAX_ROWS` (50,000)** instead of building an unbounded file.
+    **CSV-injection safe** (`admin-waitlist-csv.ts`): a cell starting with `=`, `+`, `-`,
+    `@`, a tab, or a CR is prefixed with `'`; every cell is quoted; an embedded `"` is
+    doubled. No other export format exists or is planned.
+- **Web** (`features/billing/`): one shared client component `WaitlistButton` for every
+  `coming_soon` edition's row/card, in both `/map`'s picker and `EditionPurchaseList`
+  (replacing the old static "Coming soon" text for that one case — a `live` edition
+  without a price, `live_not_purchasable`, still reads as plain "Coming soon" text, no
+  button). States: idle "Notify me" → `POST`, flipped OPTIMISTICALLY to "You're on the
+  list" / "We'll email you once when `<name>` Map launches." with a "Leave list" text
+  button → `DELETE`. **Guest vs signed-in is NOT a prop** — exactly like
+  `use-billing-action.ts`'s checkout button, the click always attempts the write; a
+  guest's write 401s, caught as `AuthRequiredError` and turned into
+  `window.location.assign('/signup?redirectTo=' + encodeURIComponent('/map?notify=' +
+  slug))` (`buildWaitlistSignupRedirect`, `waitlist-button-state.ts` — a plain,
+  directive-free module, same reasoning as `edition-row-state.ts`'s header comment, so a
+  server component and this verify script can both import it). **Auto-join**:
+  `/map?notify=<slug>` — `/map`'s `page.tsx` validates the slug against the coming-soon
+  editions it already reads (`resolveAutoJoinSlug`) and renders `WaitlistAutoJoin`
+  instead of the plain button for that one card; it joins once on mount, then
+  `router.replace('/map')` to strip the query — the PAGE itself performs NO write during
+  render. `/map` still does not redirect to `/courts` when only `notify` is present
+  (`redirectQueryString` excludes it from that decision; any OTHER legacy param still
+  redirects, `notify` or not).
+- **Admin UI** (`apps/admin/src/pages/WaitlistPage.tsx`, route `/waitlist`, sidebar entry
+  "Waiting list" after "Maps"): an edition `Select` filter (All + every edition with its
+  `waitlistCount`), a debounced email search (same convention as `CourtListPage`), a
+  server-paginated `Table` (Email · Map · Account · Joined) with a per-row Delete
+  (`Popconfirm`), and an "Export CSV" button. The Maps page gains a **"Waiting"** column
+  (`waitlistCount`) linking to `/waitlist?editionId=…`. The CSV download builds the real
+  `/v1/admin/waitlist/export.csv` URL and clicks a temporary `<a>` element — this admin
+  app authenticates by COOKIE, never a bearer token (CLAUDE.md §12), so a normal
+  browser-initiated request for that URL sends the session cookie automatically; no
+  `fetch`+blob is needed, and no credential of any kind ever appears in the URL itself
+  (only the non-secret `editionId`/`q` filter does).
+- `pnpm --filter @tennis/api verify:edition-waitlist` is this feature's primary test
+  coverage (54 checks — join/leave idempotency + email normalization, the `coming_soon`-
+  only 409 gate, unknown-slug 404, `GET /v1/editions`'s per-viewer `waitlisted`, the admin
+  list's filter/pagination/ordering, admin delete, the CSV export's headers/quoting/
+  injection-prefix guard, the 413-cap pure function, and the `SET NULL` behavior on
+  account deletion) — see §2. `pnpm --filter @tennis/web verify:web-waitlist` covers
+  `resolveWaitlistButtonState`, the guest redirect URL, `resolveAutoJoinSlug`,
+  `redirectQueryString`, and static scans (no write in `/map`'s server component, no
+  button nested in an anchor, the exact required copy). `pnpm --filter @tennis/admin
+  verify:admin-ui` covers the new page/route/sidebar entry, the Maps "Waiting" column,
+  and the CSV/list/delete network wiring. Regression: `verify:api-parity` (the widened
+  `EditionDTO`/`AdminEditionDTO` key sets), `verify:editions`, `verify:edition-access`,
+  `verify:web-editions`, `verify:web-nav-courts-map`, `verify:ux-pending-states`.
+
+### Admin court filters (TASK_97)
+
+Lets the content manager check data completeness by map/country/region and see
+per-map draft/published/total counts. **Additive only — no Prisma change, no
+migration, no new public-API or web behavior.**
+
+- **`GET /v1/admin/courts` query, additive**: `editionId`/`countryId`/`regionId`
+  (exact-match FK filters, combined with AND; a court's edition is its
+  `country.editionId`) and `sort` ∈ `updated` (default — today's `updatedAt desc`
+  order) | `name` | `country`, all parsed in `parseAdminCourtListQuery`
+  (`admin-courts.dto.ts`). An id that doesn't match any row simply yields an empty
+  page (`total: 0`), never a 400 — same convention as every other admin/public list
+  filter in this repo. A malformed value — a repeated query key, which Express
+  parses to an array (`?editionId=a&editionId=b`) — **is** a 400, via the new
+  `strictStr`/`strictEnumValue` parsers (deliberately stricter than the existing
+  `str`/`enumValue` helpers `q`/`status` still use, since these are exact-match
+  lookups where silently ignoring a malformed value could mask the admin's own
+  typo). `AdminCourtsService.list` adds the matching `Prisma.CourtWhereInput`
+  clauses and an `orderBy` array (with an `id asc` tiebreaker for determinism under
+  pagination) — no new endpoint, no new select.
+- **`#` is a row number, not an id.** `CourtListPage`'s first column
+  (`courtRowNumber(page, pageSize, index)` in `apps/admin/src/lib/
+  court-list-filters.ts`) shows the row's position in the CURRENT filtered/sorted
+  result — it is never stored, never sent to the API, and changes if the filters,
+  sort, or page do. A table-header tooltip says so.
+- **Filter bar** (`CourtListPage`): Map/Country/Region/Status/Sort `Select`s plus a
+  "Reset" link, all pure-logic-backed by `court-list-filters.ts` (never duplicated
+  inline in the component): `applyCourtListFilterChange` is the ONE place the
+  Map→Country→Region cascade rule lives (changing Country always clears Region;
+  changing Map clears Country/Region only when the currently-chosen country no
+  longer belongs to the newly-chosen map); `courtListFiltersFromSearchParams`/
+  `courtListFiltersToSearchParams` are the ONE URL↔state codec (an invalid/unknown
+  `status`/`sort`/`page` in the URL is ignored, falling back to its default — an id
+  filter is accepted as-is, since an unknown id already degrades server-side). The
+  Region `Select` is `disabled` until a Country is chosen, so no request ever fires
+  for it while disabled. Every filter change resets to page 1; the URL is kept in
+  sync FROM this state via `useSearchParams`/`setSearchParams({ replace: true })`,
+  never read back after the initial mount — so a bookmarked/reloaded filtered view
+  returns the same list.
+- **Per-map counts, additive**: `AdminEditionDTO` gains `draftCourtCount` (courts of
+  the edition's countries with `status = 'draft'`) and `totalCourtCount`
+  (`publishedCourtCount + draftCourtCount` — `CourtStatus` has exactly two values,
+  so "not published" means draft; there is no third status to also count), computed
+  in the SAME grouped read `AdminEditionsService.list`/`.update` already does (never
+  N+1). The Courts list's summary strip (`buildCourtListSummaryLine` in
+  `court-list-filters.ts`) reads "`<map> · <total> courts · <published> published ·
+  <draft> draft · <free> free · <locked> locked`" for the chosen Map, or
+  (`sumEditionCourtTotals`) the same line summed over every map as "All maps · …"
+  when none is chosen — these are **per-map totals, independent of any other active
+  filter** (labelled as such in the UI); when another filter IS active, a second
+  "`<n> match the filters`" line (`hasExtraCourtListFilters`/
+  `buildCourtListMatchLine`) also shows the filtered page's own `total`. The Maps
+  page (`EditionsPage`) gains a **"Draft"** column next to the existing published/
+  free/locked ones, and its map Name is now a `Link` to `/courts?editionId=<id>`
+  (the filtered list) — the pre-existing "Waiting" column (TASK_96) is untouched.
+- **"City" = Region.** The data model has Country → Region only, no city entity;
+  the client's "city" filter need is covered by the existing Region filter (and by
+  the free-text `q` search on name/slug). **Not built** (deliberately out of
+  scope): a separate city field/entity, bulk edit, saved filter presets, CSV export
+  of courts, filtering by tag/surface in the admin, or a per-country aggregate
+  count (only per-map aggregates exist).
+- `pnpm --filter @tennis/api verify:admin-courts` covers the new filters/sort
+  (each alone and combined with `status`/`q`, unknown-id→empty-page, malformed-
+  value→400, pagination totals under a filter) and the `draftCourtCount`/
+  `totalCourtCount` math against a direct DB count for every seeded edition.
+  `pnpm --filter @tennis/admin verify:admin-ui` covers `courtRowNumber`, the filter-
+  cascade function, the URL↔state round trip (incl. invalid values), the summary-
+  line text (one map / all maps / with extra filters), and the Maps page's Draft
+  column + Name-link target. Regression: `verify:api-parity`, `verify:editions`,
+  `verify:edition-access`, `verify:admin-court-import`, root `pnpm typecheck` /
+  `pnpm lint` / `pnpm build`.
+
+Carry-overs from the TASK_96 review, fixed in the same change (web + one API
+script — see `docs/TASK_97_ADMIN_COURT_FILTERS.md` for the review items):
+
+- `/map`'s `ComingSoonCard` dims only the card frame (`opacity-50` moved onto an
+  inner wrapper around `EditionCardFrame`) — the waitlist button/confirmation is a
+  sibling and stays at full opacity. (`EditionPurchaseList`'s coming-soon rows were
+  checked too: that file never applied an `opacity` class to begin with, so there
+  was nothing to fix there.)
+- A **signed-out** visitor landing on `/map?notify=<slug>` now triggers no request
+  and no redirect: `ComingSoonCard`/`EditionCard` take a `signedIn` prop (threaded
+  from `MapPage`'s own `getViewerAuthState()`), and `WaitlistAutoJoin` is rendered
+  only when `signedIn` is true — a guest always sees the plain `WaitlistButton`
+  instead (TASK_96 decision 8). Covered by `verify:web-waitlist`'s new static scan.
+- The waiting-list CSV export (`GET /v1/admin/waitlist/export.csv`) now prefixes
+  its HTTP response body with a UTF-8 BOM so Excel detects the encoding instead of
+  garbling non-ASCII emails — only the controller's response, not
+  `buildWaitlistCsv`'s own return value (its unit contract is unchanged). Covered
+  by `verify:edition-waitlist`.

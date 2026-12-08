@@ -6,8 +6,13 @@ import type { EditionDTO } from '@tennis/contracts';
 import { AppShell, PageContainer } from '@/components/layout';
 import { navViewerFrom } from '@/components/layout/nav-items';
 import { PendingCardLink, PendingLink } from '@/components/navigation';
-import { PaywallCheckoutButton, resolveEditionRowState } from '@/features/billing';
-import { toQueryString, groupFor, orderEditions } from '@/features/map/editions-page';
+import { PaywallCheckoutButton, WaitlistAutoJoin, WaitlistButton, resolveEditionRowState } from '@/features/billing';
+import {
+  groupFor,
+  orderEditions,
+  redirectQueryString,
+  resolveAutoJoinSlug,
+} from '@/features/map/editions-page';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
 import { getViewerAuthState } from '@/lib/session.server';
 
@@ -115,21 +120,56 @@ function LiveLockedCard({ edition }: { edition: EditionDTO }) {
   );
 }
 
-function ComingSoonCard({ edition }: { edition: EditionDTO }) {
+function ComingSoonCard({
+  edition,
+  autoJoinSlug,
+  signedIn,
+}: {
+  edition: EditionDTO;
+  autoJoinSlug?: string;
+  signedIn: boolean;
+}) {
+  // TASK_97 carry-over B (TASK_96 decision 8): a signed-out visitor landing on
+  // `/map?notify=<slug>` must trigger NO request and NO redirect — the
+  // auto-join island is only rendered for a signed-in viewer; a guest always
+  // sees the plain "Notify me" button instead.
+  const isAutoJoinTarget = edition.slug === autoJoinSlug && signedIn;
   return (
-    <div className="opacity-50">
-      <EditionCardFrame edition={edition}>
-        <EditionBadge label="Coming soon" />
-      </EditionCardFrame>
+    <div className="relative">
+      {/* Only the card frame is dimmed (TASK_97 carry-over A) — the waitlist
+          button/confirmation below is a SIBLING, kept at full opacity. */}
+      <div className="opacity-50">
+        <EditionCardFrame edition={edition}>
+          <EditionBadge label="Coming soon" />
+        </EditionCardFrame>
+      </div>
+      {/* Sibling overlay, same bottom-right placement as LiveLockedCard's unlock
+          button — replaces the old static-text-only state (CLAUDE.md §4: never
+          nested inside the card's own link). */}
+      <span className="absolute bottom-3 right-3">
+        {isAutoJoinTarget ? (
+          <WaitlistAutoJoin slug={edition.slug} name={edition.name} initialWaitlisted={edition.waitlisted} />
+        ) : (
+          <WaitlistButton slug={edition.slug} name={edition.name} initialWaitlisted={edition.waitlisted} />
+        )}
+      </span>
     </div>
   );
 }
 
-function EditionCard({ edition }: { edition: EditionDTO }) {
+function EditionCard({
+  edition,
+  autoJoinSlug,
+  signedIn,
+}: {
+  edition: EditionDTO;
+  autoJoinSlug?: string;
+  signedIn: boolean;
+}) {
   const group = groupFor(edition);
   if (group === 'owned') return <OwnedCard edition={edition} />;
   if (group === 'live_locked') return <LiveLockedCard edition={edition} />;
-  return <ComingSoonCard edition={edition} />;
+  return <ComingSoonCard edition={edition} autoJoinSlug={autoJoinSlug} signedIn={signedIn} />;
 }
 
 export default async function MapPage({
@@ -138,7 +178,10 @@ export default async function MapPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const qs = toQueryString(params);
+  // TASK_96: `notify` is excluded from the redirect decision — it's this
+  // page's own auto-join param, not a legacy `/map` list param. Any OTHER
+  // param still 308s to `/courts`, unchanged.
+  const qs = redirectQueryString(params);
   if (qs) {
     permanentRedirect(`/courts?${qs}`);
   }
@@ -154,6 +197,9 @@ export default async function MapPage({
     editions?.some(
       (edition) => groupFor(edition) === 'live_locked' && resolveEditionRowState(edition) === 'purchasable',
     ) ?? false;
+  // TASK_96 — this page performs NO write of its own; the actual join happens
+  // client-side, after hydration, inside `WaitlistAutoJoin`.
+  const autoJoinSlug = resolveAutoJoinSlug(params.notify, editions);
 
   return (
     <AppShell viewer={navViewerFrom({ signedIn, isMember })}>
@@ -176,7 +222,7 @@ export default async function MapPage({
           <>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5 lg:grid-cols-3">
               {editions.map((edition) => (
-                <EditionCard key={edition.slug} edition={edition} />
+                <EditionCard key={edition.slug} edition={edition} autoJoinSlug={autoJoinSlug} signedIn={signedIn} />
               ))}
             </div>
             {anyUnlockButton ? (

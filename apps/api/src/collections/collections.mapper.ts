@@ -39,17 +39,19 @@ export type CollectionRow = Prisma.CollectionGetPayload<{ select: typeof collect
 /**
  * Flatten a Prisma collection row + its `_count` into a CollectionDTO.
  *
- *  - `count`         ← `_count.courts` (derived membership count, Risk #19).
- *  - `coverImageUrl` ← column is nullable in the schema (`String?`) but the DTO
- *                      requires a string; every seeded/mock collection authors one,
- *                      so we coalesce a missing value to `''` (same defensive idiom
- *                      as the court hero-url mapper) rather than widen the DTO.
- *  - `description`   ← optional on the wire — omit the key entirely when null
- *                      (mirrors the court `alt` handling).
+ *  - `count`           ← `_count.courts` (derived membership count, Risk #19).
+ *  - `coverImageUrl`   ← column is nullable in the schema (`String?`) but the DTO
+ *                        requires a string; every seeded/mock collection authors one,
+ *                        so we coalesce a missing value to `''` (same defensive idiom
+ *                        as the court hero-url mapper) rather than widen the DTO.
+ *  - `description`     ← optional on the wire — omit the key entirely when null
+ *                        (mirrors the court `alt` handling).
+ *  - `viewerHasAccess` ← NOT derivable from `row` alone (TASK_95) — the caller computes
+ *                        it per viewer via `collectionAccessMap` and passes it in.
  *
  * Relation internals (`_count`, join rows) never reach the DTO.
  */
-export function toCollectionDTO(row: CollectionRow): CollectionDTO {
+export function toCollectionDTO(row: CollectionRow, viewerHasAccess: boolean): CollectionDTO {
   return {
     id: row.id,
     slug: row.slug,
@@ -58,5 +60,6 @@ export function toCollectionDTO(row: CollectionRow): CollectionDTO {
     coverImageUrl: row.coverImageUrl ?? '',
     type: row.type,
     count: row._count.courts,
+    viewerHasAccess,
   };
 }

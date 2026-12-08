@@ -12,3 +12,9 @@ export type { CollectionDetailShellProps, CollectionMapCta } from './CollectionD
 
 export { CollectionCourtsGrid } from './CollectionCourtsGrid';
 export type { CollectionCourtsGridProps } from './CollectionCourtsGrid';
+
+// TASK_95 item 4: the "unlock to open every court" teaser banner + its pure text builder.
+export { CollectionLockedBanner } from './CollectionLockedBanner';
+export type { CollectionLockedBannerProps } from './CollectionLockedBanner';
+
+export { buildCollectionLockBannerText } from './collection-lock-banner';

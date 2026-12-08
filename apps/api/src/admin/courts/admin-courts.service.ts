@@ -37,12 +37,24 @@ export class AdminCourtsService {
       const mode = Prisma.QueryMode.insensitive;
       where.OR = [{ name: { contains, mode } }, { slug: { contains, mode } }];
     }
+    // TASK_97, decision 1 — exact-match filters, combined with AND; an id that
+    // doesn't exist (or doesn't match) simply yields zero rows, never a 400.
+    if (query.countryId) where.countryId = query.countryId;
+    if (query.regionId) where.regionId = query.regionId;
+    if (query.editionId) where.country = { editionId: query.editionId };
+
+    const orderBy: Prisma.CourtOrderByWithRelationInput[] =
+      query.sort === 'name'
+        ? [{ name: 'asc' }, { id: 'asc' }]
+        : query.sort === 'country'
+          ? [{ country: { name: 'asc' } }, { name: 'asc' }, { id: 'asc' }]
+          : [{ updatedAt: 'desc' }, { id: 'asc' }];
 
     const [rows, total] = await Promise.all([
       this.prisma.court.findMany({
         where,
         select: adminCourtListSelect,
-        orderBy: { updatedAt: 'desc' },
+        orderBy,
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
       }),

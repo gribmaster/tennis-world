@@ -488,8 +488,17 @@ async function compareCollections(): Promise<void> {
   const detail = await httpCollections.getBySlug('coastal-courts');
   if (detail) {
     const keys = Object.keys(detail);
-    const allowed = new Set(['id', 'slug', 'name', 'description', 'coverImageUrl', 'type', 'count']);
-    const required = ['id', 'slug', 'name', 'coverImageUrl', 'type', 'count'];
+    const allowed = new Set([
+      'id',
+      'slug',
+      'name',
+      'description',
+      'coverImageUrl',
+      'type',
+      'count',
+      'viewerHasAccess',
+    ]);
+    const required = ['id', 'slug', 'name', 'coverImageUrl', 'type', 'count', 'viewerHasAccess'];
     const noUnknownKeys = keys.every((k) => allowed.has(k));
     const hasRequired = required.every((k) => k in detail);
     expectTrue(
@@ -643,7 +652,7 @@ async function compareEditions(): Promise<void> {
 
   const expectedEditionKeys = [
     'id', 'slug', 'name', 'status', 'sortOrder', 'owned', 'purchasable',
-    'price', 'courts', 'previewImageUrl',
+    'price', 'courts', 'previewImageUrl', 'waitlisted',
   ].sort();
   const badShape = apiResult.editions.filter(
     (e) => JSON.stringify(Object.keys(e).sort()) !== JSON.stringify(expectedEditionKeys),

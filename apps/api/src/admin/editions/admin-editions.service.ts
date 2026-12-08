@@ -23,15 +23,21 @@ type EditionAggregateRow = Prisma.EditionGetPayload<{
   };
 }>;
 
-function toDTO(row: EditionAggregateRow): AdminEditionDTO {
+function toDTO(row: EditionAggregateRow, waitlistCount: number): AdminEditionDTO {
   let publishedCourtCount = 0;
   let freeCourtCount = 0;
   let lockedCourtCount = 0;
+  let draftCourtCount = 0;
   let countryCount = 0;
   for (const country of row.countries) {
     countryCount += 1;
     for (const court of country.courts) {
-      if (court.status !== PUBLISHED) continue;
+      if (court.status !== PUBLISHED) {
+        // `CourtStatus` has exactly two values ('draft' | 'published' —
+        // packages/contracts/src/enums.ts), so "not published" means draft.
+        draftCourtCount += 1;
+        continue;
+      }
       publishedCourtCount += 1;
       if (court.isLocked) lockedCourtCount += 1;
       else freeCourtCount += 1;
@@ -50,8 +56,11 @@ function toDTO(row: EditionAggregateRow): AdminEditionDTO {
     publishedCourtCount,
     freeCourtCount,
     lockedCourtCount,
+    draftCourtCount,
+    totalCourtCount: publishedCourtCount + draftCourtCount,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    waitlistCount,
   };
 }
 
@@ -68,11 +77,24 @@ export class AdminEditionsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async list(): Promise<AdminEditionDTO[]> {
-    const rows = await this.prisma.edition.findMany({
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-      include: aggregateInclude,
+    const [rows, waitlistCounts] = await Promise.all([
+      this.prisma.edition.findMany({
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        include: aggregateInclude,
+      }),
+      this.waitlistCountsByEdition(),
+    ]);
+    return rows.map((row) => toDTO(row, waitlistCounts.get(row.id) ?? 0));
+  }
+
+  /** `{ editionId: count }` over every `EditionWaitlistEntry` — ONE grouped
+   *  query (TASK_96 decision 5 — never N+1 per edition on the list). */
+  private async waitlistCountsByEdition(): Promise<Map<string, number>> {
+    const rows = await this.prisma.editionWaitlistEntry.groupBy({
+      by: ['editionId'],
+      _count: { _all: true },
     });
-    return rows.map(toDTO);
+    return new Map(rows.map((row) => [row.editionId, row._count._all]));
   }
 
   async create(dto: CreateEditionRequestDTO, adminId: string): Promise<AdminEditionDTO> {
@@ -99,7 +121,8 @@ export class AdminEditionsService {
         targetId: created.id,
         changedFields: ['slug', 'name', 'sortOrder', 'status'],
       });
-      return toDTO(created);
+      // A brand-new edition always has zero waitlist entries.
+      return toDTO(created, 0);
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new ConflictException(`Edition slug "${dto.slug}" already exists.`);
@@ -157,6 +180,7 @@ export class AdminEditionsService {
       targetId: id,
       changedFields: Object.keys(dto),
     });
-    return toDTO(updated);
+    const waitlistCount = await this.prisma.editionWaitlistEntry.count({ where: { editionId: id } });
+    return toDTO(updated, waitlistCount);
   }
 }

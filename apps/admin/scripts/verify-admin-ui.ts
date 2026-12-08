@@ -45,12 +45,24 @@ import { centsToEuros, eurosToCents, formatPriceCents } from '../src/lib/edition
 import { STRIPE_PRICE_ID_PATTERN, buildEditionPatch, editionDetailToFormValues } from '../src/lib/edition-patch';
 import { FREE_COURT_TAG_COLOR, freeCourtTagKind, freeCourtTagLabel } from '../src/lib/edition-free-count';
 import { filterCountries } from '../src/lib/country-filter';
+import { deleteWaitlistEntry, listWaitlist } from '../src/lib/waitlist-api';
+import {
+  applyCourtListFilterChange,
+  buildCourtListMatchLine,
+  buildCourtListSummaryLine,
+  courtListFiltersFromSearchParams,
+  courtListFiltersToSearchParams,
+  courtRowNumber,
+  hasExtraCourtListFilters,
+  sumEditionCourtTotals,
+} from '../src/lib/court-list-filters';
 import type {
   AdminCountryDTO,
   AdminCourtDetailDTO,
   AdminCourtImportReportDTO,
   AdminCourtListResponseDTO,
   AdminEditionDTO,
+  AdminWaitlistListResponseDTO,
 } from '@tennis/contracts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1048,6 +1060,7 @@ async function main(): Promise<void> {
       'Stripe price id',
       'Countries',
       'Courts published',
+      'Draft',
       'Free',
       'Premium',
       'Sort order',
@@ -1057,6 +1070,14 @@ async function main(): Promise<void> {
     }
     expectTrue('EditionsPage has a row "Edit" action', /<Button onClick=\{\(\) => setEditingEdition\(row\)\}>Edit<\/Button>/.test(editionsPageSource));
     expectTrue('EditionsPage has a "Create map" button', /Create map/.test(editionsPageSource));
+    expectTrue(
+      'TASK_97: EditionsPage\'s "Draft" column reads draftCourtCount',
+      /dataIndex: 'draftCourtCount'/.test(editionsPageSource),
+    );
+    expectTrue(
+      'TASK_97: the map Name column links to /courts?editionId=<id> (the filtered list)',
+      /to=\{`\/courts\?editionId=\$\{row\.id\}`\}/.test(editionsPageSource),
+    );
 
     // --- Free-count tag truth table (0,1,2,3,4 free x live,coming_soon) ----
     const freeCountCases: Array<{ status: 'live' | 'coming_soon'; count: number; expectedKind: string }> = [
@@ -1113,8 +1134,11 @@ async function main(): Promise<void> {
       publishedCourtCount: 20,
       freeCourtCount: 3,
       lockedCourtCount: 17,
+      draftCourtCount: 4,
+      totalCourtCount: 24,
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
+      waitlistCount: 0,
     };
     const baseFormValues = editionDetailToFormValues(baseEdition);
 
@@ -1309,6 +1333,326 @@ async function main(): Promise<void> {
     expectTrue(
       'CourtFormPage shows the court\'s edition read-only near the Country field',
       /Map: \{court\.edition\.name\} — set by the country\./.test(courtFormSource),
+    );
+  }
+
+  console.log('\n18. Waiting list (TASK_96)\n');
+
+  {
+    const appSource = readFileSync(path.join(ADMIN_ROOT, 'src', 'App.tsx'), 'utf8');
+    const layoutSource = readFileSync(path.join(ADMIN_ROOT, 'src', 'components', 'AppLayout.tsx'), 'utf8');
+    const editionsPageSource = readFileSync(path.join(ADMIN_ROOT, 'src', 'pages', 'EditionsPage.tsx'), 'utf8');
+    const waitlistPageSource = readFileSync(path.join(ADMIN_ROOT, 'src', 'pages', 'WaitlistPage.tsx'), 'utf8');
+    const waitlistApiSource = readFileSync(path.join(ADMIN_ROOT, 'src', 'lib', 'waitlist-api.ts'), 'utf8');
+
+    // --- route and sidebar entry -------------------------------------------
+    expectTrue(
+      'App.tsx registers the /waitlist route',
+      /path="waitlist"/.test(appSource) && /WaitlistPage/.test(appSource),
+    );
+    expectTrue(
+      'AppLayout.tsx has a "Waiting list" menu item linking to /waitlist',
+      /to="\/waitlist"/.test(layoutSource) && /Waiting list<\/Link>/.test(layoutSource),
+    );
+
+    // --- Maps page "Waiting" column -----------------------------------------
+    expectTrue(
+      'EditionsPage has a "Waiting" column linking to /waitlist?editionId=',
+      /title: 'Waiting'/.test(editionsPageSource) &&
+        /to=\{`\/waitlist\?editionId=\$\{row\.id\}`\}/.test(editionsPageSource),
+    );
+
+    // --- WaitlistPage structure ---------------------------------------------
+    expectTrue('WaitlistPage has an "Export CSV" button', /Export CSV/.test(waitlistPageSource));
+    expectTrue(
+      'WaitlistPage\'s table has Email/Map/Account/Joined columns',
+      ["'Email'", "'Map'", "'Account'", "'Joined'"].every((col) => waitlistPageSource.includes(col)),
+    );
+    expectTrue(
+      'WaitlistPage confirms a row delete via Popconfirm (not window.confirm)',
+      /<Popconfirm/.test(waitlistPageSource) && !/window\.confirm/.test(waitlistPageSource),
+    );
+    expectTrue(
+      'WaitlistPage\'s empty state reads "Nobody is waiting yet."',
+      waitlistPageSource.includes('Nobody is waiting yet.'),
+    );
+    expectTrue(
+      'WaitlistPage debounces the email search like CourtListPage',
+      /setTimeout\(\(\) => setDebouncedSearch\(search\.trim\(\)\), 300\)/.test(waitlistPageSource),
+    );
+    expectTrue(
+      'WaitlistPage sets its document title via useDocumentTitle',
+      /useDocumentTitle\('Waiting list'\)/.test(waitlistPageSource),
+    );
+
+    // --- CSV download: cookie transport, never a bearer/fetch+blob, never a
+    //     credential in the URL -------------------------------------------
+    expectTrue(
+      'downloadWaitlistCsv builds the export URL from API_BASE_URL (admin/waitlist/export.csv)',
+      /admin\/waitlist\/export\.csv/.test(waitlistApiSource),
+    );
+    expectTrue(
+      'downloadWaitlistCsv triggers a real <a> click (cookie transport), not fetch+blob',
+      /document\.createElement\('a'\)/.test(waitlistApiSource) && !/\bblob\(\)/.test(waitlistApiSource),
+    );
+    expectTrue(
+      'downloadWaitlistCsv builds its URL from only API_BASE_URL + the path + the filter query (no token/secret)',
+      /const url = `\$\{API_BASE_URL\}\/admin\/waitlist\/export\.csv\$\{toQuery\(params\)\}`/.test(waitlistApiSource),
+    );
+
+    // --- listWaitlist / deleteWaitlistEntry network shape -------------------
+    const waitlistListBody: AdminWaitlistListResponseDTO = {
+      items: [
+        {
+          id: 'w1',
+          email: 'alex@example.com',
+          edition: { id: 'e2', slug: 'asia', name: 'Asia' },
+          hasAccount: true,
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      page: 1,
+      pageSize: 25,
+      total: 1,
+    };
+    stubFetch({ status: 200, body: waitlistListBody });
+    const waitlistResult = await listWaitlist({ editionId: 'e2', q: 'alex', page: 1, pageSize: 25 });
+    expectEqual('listWaitlist resolves the response verbatim', waitlistResult, waitlistListBody);
+    expectTrue(
+      'listWaitlist GETs /admin/waitlist with editionId/q/page/pageSize as query params',
+      captured[0]?.init.method === 'GET' &&
+        captured[0]?.url.includes('/admin/waitlist?') &&
+        captured[0]?.url.includes('editionId=e2') &&
+        captured[0]?.url.includes('q=alex') &&
+        captured[0]?.url.includes('page=1') &&
+        captured[0]?.url.includes('pageSize=25'),
+    );
+
+    // (200 here, not the real route's 204 — `new Response('', {status:204})`
+    // itself throws in this harness's injected-fetch stub; the shape of the
+    // OUTGOING request is what this check verifies, not 204 handling, which
+    // apiFetch already covers generically via its own `response.status === 204`
+    // branch, exercised for real by `verify:admin-courts`'s image-delete route.)
+    stubFetch({ status: 200, body: {} });
+    await deleteWaitlistEntry('w1');
+    expectTrue(
+      'deleteWaitlistEntry DELETEs /admin/waitlist/:id with the CSRF header',
+      captured[0]?.url.endsWith('/admin/waitlist/w1') &&
+        captured[0]?.init.method === 'DELETE' &&
+        (captured[0]?.init.headers as Record<string, string>)?.['X-Tennis-Admin'] === '1',
+    );
+  }
+
+  console.log('\n19. Courts list filters (TASK_97)\n');
+
+  {
+    // --- row number -----------------------------------------------------
+    expectEqual('courtRowNumber(page 1, pageSize 25, index 0) -> 1', courtRowNumber(1, 25, 0), 1);
+    expectEqual('courtRowNumber(page 1, pageSize 25, index 24) -> 25', courtRowNumber(1, 25, 24), 25);
+    expectEqual('courtRowNumber(page 3, pageSize 50, index 0) -> 101', courtRowNumber(3, 50, 0), 101);
+    expectEqual('courtRowNumber(page 3, pageSize 50, index 49) -> 150', courtRowNumber(3, 50, 49), 150);
+
+    // --- filter cascade: map -> country -> region clearing rules --------
+    const countriesByEdition = [
+      { id: 'co-fr', editionId: 'ed-europe' },
+      { id: 'co-jp', editionId: 'ed-asia' },
+    ];
+    expectEqual(
+      'changing Region alone changes only regionId',
+      applyCourtListFilterChange(
+        { editionId: 'ed-europe', countryId: 'co-fr', regionId: 'all' },
+        { field: 'regionId', value: 'reg-paris' },
+        countriesByEdition,
+      ),
+      { editionId: 'ed-europe', countryId: 'co-fr', regionId: 'reg-paris' },
+    );
+    expectEqual(
+      'changing Country always clears Region',
+      applyCourtListFilterChange(
+        { editionId: 'ed-europe', countryId: 'co-fr', regionId: 'reg-paris' },
+        { field: 'countryId', value: 'co-lyon' },
+        countriesByEdition,
+      ),
+      { editionId: 'ed-europe', countryId: 'co-lyon', regionId: 'all' },
+    );
+    expectEqual(
+      'changing Map when Country is "all" leaves Country/Region alone',
+      applyCourtListFilterChange(
+        { editionId: 'all', countryId: 'all', regionId: 'all' },
+        { field: 'editionId', value: 'ed-asia' },
+        countriesByEdition,
+      ),
+      { editionId: 'ed-asia', countryId: 'all', regionId: 'all' },
+    );
+    expectEqual(
+      'changing Map clears Country/Region when the chosen country no longer belongs to it',
+      applyCourtListFilterChange(
+        { editionId: 'ed-europe', countryId: 'co-fr', regionId: 'reg-paris' },
+        { field: 'editionId', value: 'ed-asia' },
+        countriesByEdition,
+      ),
+      { editionId: 'ed-asia', countryId: 'all', regionId: 'all' },
+    );
+    expectEqual(
+      'changing Map keeps Country/Region when the chosen country still belongs to it',
+      applyCourtListFilterChange(
+        { editionId: 'all', countryId: 'co-jp', regionId: 'reg-tokyo' },
+        { field: 'editionId', value: 'ed-asia' },
+        countriesByEdition,
+      ),
+      { editionId: 'ed-asia', countryId: 'co-jp', regionId: 'reg-tokyo' },
+    );
+    expectEqual(
+      'clearing Map back to "all" never drops a still-valid Country/Region',
+      applyCourtListFilterChange(
+        { editionId: 'ed-asia', countryId: 'co-jp', regionId: 'reg-tokyo' },
+        { field: 'editionId', value: 'all' },
+        countriesByEdition,
+      ),
+      { editionId: 'all', countryId: 'co-jp', regionId: 'reg-tokyo' },
+    );
+
+    // --- URL <-> filter-state round trip, incl. invalid values -----------
+    const fullState = {
+      editionId: 'ed-europe',
+      countryId: 'co-fr',
+      regionId: 'reg-paris',
+      status: 'draft' as const,
+      q: 'riviera',
+      sort: 'name' as const,
+      page: 3,
+    };
+    expectEqual(
+      'URL round trip: full state survives encode -> decode',
+      courtListFiltersFromSearchParams(courtListFiltersToSearchParams(fullState)),
+      fullState,
+    );
+    const defaultState = { editionId: 'all' as const, countryId: 'all' as const, regionId: 'all' as const, status: 'all' as const, q: '', sort: 'updated' as const, page: 1 };
+    expectEqual(
+      'URL round trip: the default/reset state encodes to an empty query string',
+      courtListFiltersToSearchParams(defaultState).toString(),
+      '',
+    );
+    expectEqual(
+      'an invalid status in the URL is ignored (falls back to "all")',
+      courtListFiltersFromSearchParams(new URLSearchParams('status=not-a-real-status')).status,
+      'all',
+    );
+    expectEqual(
+      'an invalid sort in the URL is ignored (falls back to "updated")',
+      courtListFiltersFromSearchParams(new URLSearchParams('sort=not-a-real-sort')).sort,
+      'updated',
+    );
+    expectEqual(
+      'a non-numeric/zero/negative page in the URL is ignored (falls back to 1)',
+      [
+        courtListFiltersFromSearchParams(new URLSearchParams('page=abc')).page,
+        courtListFiltersFromSearchParams(new URLSearchParams('page=0')).page,
+        courtListFiltersFromSearchParams(new URLSearchParams('page=-3')).page,
+      ],
+      [1, 1, 1],
+    );
+    expectEqual(
+      'an absent query string decodes to the default state',
+      courtListFiltersFromSearchParams(new URLSearchParams('')),
+      defaultState,
+    );
+
+    // --- summary-line text ------------------------------------------------
+    const editionsForSummary: AdminEditionDTO[] = [
+      {
+        id: 'ed-europe',
+        slug: 'europe',
+        name: 'Europe',
+        status: 'live',
+        sortOrder: 0,
+        priceCents: 4900,
+        currency: 'EUR',
+        stripePriceId: 'price_abc',
+        countryCount: 2,
+        publishedCourtCount: 10,
+        freeCourtCount: 3,
+        lockedCourtCount: 7,
+        draftCourtCount: 2,
+        totalCourtCount: 12,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        waitlistCount: 0,
+      },
+      {
+        id: 'ed-asia',
+        slug: 'asia',
+        name: 'Asia',
+        status: 'coming_soon',
+        sortOrder: 1,
+        priceCents: null,
+        currency: 'EUR',
+        stripePriceId: null,
+        countryCount: 1,
+        publishedCourtCount: 5,
+        freeCourtCount: 1,
+        lockedCourtCount: 4,
+        draftCourtCount: 1,
+        totalCourtCount: 6,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        waitlistCount: 0,
+      },
+    ];
+    expectEqual(
+      'summary line for ONE chosen map',
+      buildCourtListSummaryLine('Europe', {
+        total: editionsForSummary[0]!.totalCourtCount,
+        published: editionsForSummary[0]!.publishedCourtCount,
+        draft: editionsForSummary[0]!.draftCourtCount,
+        free: editionsForSummary[0]!.freeCourtCount,
+        locked: editionsForSummary[0]!.lockedCourtCount,
+      }),
+      'Europe · 12 courts · 10 published · 2 draft · 3 free · 7 locked',
+    );
+    expectEqual(
+      'summary line for ALL maps sums every edition\'s counts',
+      buildCourtListSummaryLine('All maps', sumEditionCourtTotals(editionsForSummary)),
+      'All maps · 18 courts · 15 published · 3 draft · 4 free · 11 locked',
+    );
+    expectEqual('match line text', buildCourtListMatchLine(4), '4 match the filters');
+    expectTrue(
+      'hasExtraCourtListFilters is false when only the Map filter (or nothing) is active',
+      !hasExtraCourtListFilters({ countryId: 'all', regionId: 'all', status: 'all', q: '' }),
+    );
+    expectTrue(
+      'hasExtraCourtListFilters is true once Country/Region/Status/search is active',
+      hasExtraCourtListFilters({ countryId: 'co-fr', regionId: 'all', status: 'all', q: '' }) &&
+        hasExtraCourtListFilters({ countryId: 'all', regionId: 'reg-paris', status: 'all', q: '' }) &&
+        hasExtraCourtListFilters({ countryId: 'all', regionId: 'all', status: 'draft', q: '' }) &&
+        hasExtraCourtListFilters({ countryId: 'all', regionId: 'all', status: 'all', q: 'riviera' }),
+    );
+
+    // --- static scans: filter bar structure -------------------------------
+    const courtListSource = readFileSync(path.join(ADMIN_ROOT, 'src', 'pages', 'CourtListPage.tsx'), 'utf8');
+    expectTrue(
+      'CourtListPage has a "#" row-number column with the row-number tooltip',
+      /Row number in the current list\./.test(courtListSource) && /courtRowNumber\(page, pageSize, index\)/.test(courtListSource),
+    );
+    expectTrue(
+      'CourtListPage has a Map filter Select',
+      /All maps/.test(courtListSource) && /editions\.map\(\(e\) => \(\{ value: e\.id, label: e\.name \}\)\)/.test(courtListSource),
+    );
+    expectTrue(
+      'CourtListPage\'s Region Select is disabled until a Country is chosen (no request fires while disabled)',
+      /disabled=\{countryId === 'all'\}/.test(courtListSource),
+    );
+    expectTrue(
+      'CourtListPage has a "Reset" control that clears every filter',
+      /Reset/.test(courtListSource) && /function resetFilters/.test(courtListSource),
+    );
+    expectTrue(
+      'CourtListPage mirrors filters into the URL via useSearchParams (bookmarkable/reload-safe)',
+      /useSearchParams/.test(courtListSource) && /setSearchParams\(/.test(courtListSource),
+    );
+    expectTrue(
+      'CourtListPage shows the "<n> match the filters" line only when an extra filter is active',
+      /showMatchLine && <span>/.test(courtListSource),
     );
   }
 

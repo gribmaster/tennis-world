@@ -29,9 +29,17 @@ export const AdminEditionSchema = z.object({
   freeCourtCount: z.number().int(),
   /** Published AND `isLocked = true`. */
   lockedCourtCount: z.number().int(),
+  /** TASK_97 — courts of the edition's countries with `status = 'draft'`. */
+  draftCourtCount: z.number().int(),
+  /** TASK_97 — `publishedCourtCount + draftCourtCount` (there is no third
+   *  `CourtStatus` value to also count). */
+  totalCourtCount: z.number().int(),
   /** ISO-8601. */
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** TASK_96 — count of `EditionWaitlistEntry` rows for this edition (one grouped
+   *  query on the admin list, never N+1). Admin-only, same as every other field here. */
+  waitlistCount: z.number().int(),
 });
 export type AdminEditionDTO = z.infer<typeof AdminEditionSchema>;
 
@@ -84,6 +92,10 @@ export const EditionSchema = z.object({
   courts: EditionCourtCountsSchema,
   /** The edition's first published FREE court's hero image, by `seedOrder`; `null` if none. */
   previewImageUrl: z.string().nullable(),
+  /** TASK_96 — true only when the SIGNED-IN viewer has a waiting-list entry for
+   *  this edition. Always `false` for a guest, and always `false` for a non-
+   *  `coming_soon` edition (only `coming_soon` editions accept sign-ups). */
+  waitlisted: z.boolean(),
 });
 export type EditionDTO = z.infer<typeof EditionSchema>;
 
@@ -104,3 +116,35 @@ export const EditionsResponseSchema = z.object({
   bundle: BundleSchema.nullable(),
 });
 export type EditionsResponseDTO = z.infer<typeof EditionsResponseSchema>;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Waiting list (TASK_96) — public join/leave response + the admin list surface.
+// We send no email ourselves (no mailer is wired); this is sign-up + admin
+// list/export only. See CLAUDE.md §13 "Waiting list (TASK_96)".
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Response of both `POST` and `DELETE /v1/editions/:slug/waitlist` — idempotent,
+ *  so a repeat call returns the SAME shape with the already-current `joined` value. */
+export const EditionWaitlistJoinSchema = z.object({ joined: z.boolean() });
+export type EditionWaitlistJoinDTO = z.infer<typeof EditionWaitlistJoinSchema>;
+
+/** One row of `GET /v1/admin/waitlist` — admin-only, never on a public response. */
+export const AdminWaitlistEntrySchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  edition: AdminEditionRefSchema,
+  /** Whether `userId` is still set (false after the account was deleted — the
+   *  row is KEPT with `userId` cleared, see the migration's `SET NULL` rule). */
+  hasAccount: z.boolean(),
+  /** ISO-8601 — also the "joined"/consent timestamp. */
+  createdAt: z.string(),
+});
+export type AdminWaitlistEntryDTO = z.infer<typeof AdminWaitlistEntrySchema>;
+
+export const AdminWaitlistListResponseSchema = z.object({
+  items: z.array(AdminWaitlistEntrySchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
+});
+export type AdminWaitlistListResponseDTO = z.infer<typeof AdminWaitlistListResponseSchema>;

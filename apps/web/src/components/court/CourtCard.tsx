@@ -1,11 +1,12 @@
 import Image from 'next/image';
 import type { CourtSummaryDTO } from '@tennis/contracts';
 import { PendingCardLink } from '@/components/navigation';
-import { courtAccessTag, courtCardLabels, courtDisplay } from './court-display';
+import { courtAccessTag, courtCardLabels, courtDisplay, courtLockState } from './court-display';
 import { CourtCardSaveButton } from './CourtCardSaveButton';
 import { SurfaceChip } from './SurfaceChip';
 import { PremiumBadge } from './PremiumBadge';
 import { FreeBadge } from './FreeBadge';
+import { CourtLockMark } from './CourtLockMark';
 
 // CourtCard — the ONE shared court tile (v3 "Card reuse: one CourtCard, everywhere" rule
 // — see docs/TASK_56_V3_SHARED_COURT_CARD.md and tennis_world_design_decisions.md). Every
@@ -36,6 +37,12 @@ import { FreeBadge } from './FreeBadge';
 // screen's new single-column list row (`MapCourtGrid`, reference `img/map_2.jpg`) — a
 // small thumbnail + a text block (name/location/surface line/access tag) + the save
 // button at the right edge. Both variants render the SAME `courtAccessTag` (item 6).
+//
+// LOCK MARK (TASK_95 item 8): a second, independent indicator from `courtLockState(court)`
+// — a closed lock when masked, an open lock when this is a premium court the viewer
+// already owns, nothing for a free court. Sits bottom-right: over the photo in a small
+// `bg-ink/50` chip for `'tile'`, a plain ink glyph beside the save button for `'row'`.
+// `courtAccessTag`'s FREE/PREMIUM/none rule is unchanged by this.
 
 export interface CourtCardProps {
   court: CourtSummaryDTO;
@@ -84,6 +91,7 @@ export function CourtCard({
 }: CourtCardProps) {
   const display = courtDisplay(court);
   const accessTag = courtAccessTag(court);
+  const lockState = courtLockState(court);
 
   const saveButton = save ? (
     <CourtCardSaveButton
@@ -134,6 +142,13 @@ export function CourtCard({
         </PendingCardLink>
 
         {saveButton}
+        {lockState ? (
+          <CourtLockMark
+            state={lockState}
+            variant="row"
+            className="absolute bottom-1.5 right-3 md:bottom-2 md:right-3.5"
+          />
+        ) : null}
       </div>
     );
   }
@@ -201,6 +216,13 @@ export function CourtCard({
             </span>
           ) : null}
         </span>
+
+        {lockState ? (
+          <CourtLockMark
+            state={lockState}
+            className="absolute bottom-2.5 right-2.5 md:bottom-3 md:right-3"
+          />
+        ) : null}
       </PendingCardLink>
 
       {saveButton}

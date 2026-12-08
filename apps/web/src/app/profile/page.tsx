@@ -11,8 +11,9 @@ import { loadOrSignIn } from '@/lib/auth-redirect';
 // Profile page (`/profile`) — TASK_93 item 11 replaced the TASK_61/TASK_90 two-column
 // layout (avatar/name left, MAPS/SAVED/COLLECTIONS tile grid right) with ONE centred
 // column at EVERY width (reference `img/profile_2.jpg` free / `img/profile_3.jpg`
-// owner): `ProfileHeader` (avatar/name/email/status chip), then `ProfileTiles`
-// (saved-places list, the collection card, and the settings/lists/sign-out rows).
+// owner): `ProfileHeader` (avatar/name/email/status chip), then `ProfileTiles` (the
+// collection card, saved-places list, TASK_95's Collections section, and the
+// settings/log-out rows — see `ProfileTiles`' own header comment for the exact order).
 //
 // This is a thin SERVER component and the ONLY repository boundary on the screen. The
 // only interactivity is a handful of self-contained client islands dropped into the
@@ -78,12 +79,16 @@ export default async function ProfilePage({
   // `loadOrSignIn` redirects to /signin on a 401 (logged-out, api mode); any other
   // error still surfaces. `savedCourts` is the FULL list now (TASK_93 item 11's
   // "Saved places" rows need photo/name/location, not just a count).
-  const [user, savedCourts, savedCollections] = await loadOrSignIn(
+  // TASK_95 item 6: `getSavedEditorialCollections()` added to this SAME private
+  // `Promise.all` — the Collections section's "Saved collections" group degrades
+  // together with everything else on an `AuthRequiredError`, no extra boundary.
+  const [user, savedCourts, userCollections, savedEditorialCollections] = await loadOrSignIn(
     () =>
       Promise.all([
         repositories.user.getCurrentUser(),
         repositories.saved.getSavedCourts(),
         repositories.saved.getSavedCollections(),
+        repositories.saved.getSavedEditorialCollections(),
       ]),
     '/profile',
   );
@@ -97,8 +102,6 @@ export default async function ProfilePage({
   const mapsTile = resolveMapsTileData(editionsResponse, user.ownedEditionSlugs);
   const freePreviewImageUrl =
     editionsResponse?.editions.find((edition) => edition.status === 'live')?.previewImageUrl ?? null;
-
-  const collectionsCount = savedCollections.length;
 
   // Private page — if it rendered, the visitor is signed in. Nav viewer (TASK_89)
   // derives from the SAME `user` already loaded above, not a second read.
@@ -140,7 +143,8 @@ export default async function ProfilePage({
             user={user}
             maps={mapsTile}
             savedCourts={savedCourts}
-            collectionsCount={collectionsCount}
+            userCollections={userCollections}
+            savedEditorialCollections={savedEditorialCollections}
             freePreviewImageUrl={freePreviewImageUrl}
           />
         </div>

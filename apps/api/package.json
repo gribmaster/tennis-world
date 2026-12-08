@@ -24,6 +24,8 @@
     "verify:admin-court-import": "tsx scripts/verify-admin-court-import.ts",
     "verify:editions": "tsx scripts/verify-editions.ts",
     "verify:edition-access": "tsx scripts/verify-edition-access.ts",
+    "verify:edition-waitlist": "tsx scripts/verify-edition-waitlist.ts",
+    "verify:collection-access": "tsx scripts/verify-collection-access.ts",
     "verify:effective-entitlement": "tsx scripts/verify-effective-entitlement.ts",
     "verify:exact-location": "tsx scripts/verify-exact-location.ts",
     "verify:court-geo-redaction": "tsx scripts/verify-court-geo-redaction.ts",

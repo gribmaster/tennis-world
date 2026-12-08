@@ -34,7 +34,12 @@ import { PaywallTrigger } from '@/features/paywall';
 //     on the left (100px tall mobile, 140px desktop — TASK_59), the "Country · Region"
 //     line in the right column. TASK_93 item 13 removed the duplicate "Open in Maps"
 //     button that used to sit under that line — the action row/bar's "Route" control is
-//     now the one directions CTA for this screen.
+//     now the one directions CTA for this screen. TASK_95 item 7: the map box itself is
+//     now the SAME action — the whole tile is wrapped in an `<a href={directionsUrl}>`
+//     (the identical server-built link the Route button uses, never re-derived from
+//     coordinates) when one is available, and the map is rendered `interactive={false}`
+//     so a tap always reaches the anchor instead of being swallowed by map gestures. No
+//     `directionsUrl` (e.g. mock mode) ⇒ the tile stays a plain, non-link `<div>`.
 //   • `variant="v2"`, LOCKED — TASK_93 item 12 collapsed the old two-column arrangement
 //     (blurred map + "Address hidden" + a disabled "Unlock location" button) to ONE
 //     plain grey tile (the same gradient/overlay recipe `MapPreviewPanel`'s guest state
@@ -178,6 +183,10 @@ export function CourtDetailLocationPreview({
 }: CourtDetailLocationPreviewProps) {
   const entitled = !locked && exactLocation !== null;
   const hasApprox = approxLat !== undefined && approxLng !== undefined;
+  // TASK_95 item 7: the v2 unlocked map tile becomes the directions link whenever the
+  // server supplied one — the SAME link the Route button uses, never built from
+  // coordinates here. Missing (mock mode, or no mapLinkUrl on the court) ⇒ no link.
+  const directionsUrl = exactLocation?.directionsUrl ?? null;
 
   // The single marker to plot. Entitled → the EXACT point (premium, protected read).
   // Otherwise → the APPROXIMATE point, when there is one (TASK_72: a locked court for
@@ -209,6 +218,30 @@ export function CourtDetailLocationPreview({
             heroImageUrl,
           }
         : null;
+
+  // The v2 unlocked map box's content, shared between the linked and non-linked render
+  // (TASK_95 item 7) — `interactive={false}` so no drag/zoom/scroll gesture can swallow
+  // the tap meant for the wrapping `<a>`.
+  const mapTile = marker ? (
+    // entitled → exact marker; otherwise → approximate marker.
+    <CourtMap
+      markers={[marker]}
+      center={[marker.lat, marker.lng]}
+      zoom={entitled ? 17 : 6}
+      interactive={false}
+      className="h-full w-full"
+    />
+  ) : (
+    <div className="relative h-full w-full">
+      {/* No live map — see LockedMapPlaceholder above (Feature 88 §6.1). Covers
+          (TASK_72) the edge case of an unlocked court with no approx geo at all — same
+          neutral backdrop, no lock iconography, since that court isn't actually
+          locked. */}
+      <div aria-hidden className="absolute inset-0 scale-105 blur-[6px]">
+        <LockedMapPlaceholder />
+      </div>
+    </div>
+  );
 
   // ── v2: the prototype's two-column Location block (TASK_59 resizes + simplifies it) ──
   if (variant === 'v2') {
@@ -251,27 +284,23 @@ export function CourtDetailLocationPreview({
             md:flex-col` here was a bug: it stacked the map above the text at md+ instead
             of placing them side by side, as both prototypes draw). */}
         <div className="grid grid-cols-2 gap-2.5 md:gap-4">
-          {/* Left: the map box. TASK_59: 100px tall mobile, 140px desktop. */}
+          {/* Left: the map box. TASK_59: 100px tall mobile, 140px desktop. TASK_95 item 7:
+              the whole tile becomes the directions link when one exists — the map itself
+              is rendered non-interactive (no drag/zoom/scroll) so the tap lands on the
+              anchor, not on a map gesture. */}
           <div className="h-[100px] overflow-hidden rounded-[10px] border border-hairline md:h-[140px] md:rounded-[14px]">
-            {marker ? (
-              // entitled → exact marker; otherwise → approximate marker.
-              <CourtMap
-                markers={[marker]}
-                center={[marker.lat, marker.lng]}
-                zoom={entitled ? 17 : 6}
-                interactive
-                className="h-full w-full"
-              />
+            {directionsUrl ? (
+              <a
+                href={directionsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Open ${courtName} in Google Maps`}
+                className="block h-full w-full cursor-pointer"
+              >
+                {mapTile}
+              </a>
             ) : (
-              <div className="relative h-full w-full">
-                {/* No live map — see LockedMapPlaceholder above (Feature 88 §6.1). Covers
-                    (TASK_72) the edge case of an unlocked court with no approx geo at
-                    all — same neutral backdrop, no lock iconography, since that court
-                    isn't actually locked. */}
-                <div aria-hidden className="absolute inset-0 scale-105 blur-[6px]">
-                  <LockedMapPlaceholder />
-                </div>
-              </div>
+              mapTile
             )}
           </div>
 

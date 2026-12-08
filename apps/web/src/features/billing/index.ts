@@ -43,3 +43,17 @@ export type {
   BillingActionStatus,
   UseBillingActionResult,
 } from './use-billing-action';
+
+// TASK_96 — the "notify me" waiting list for a `coming_soon` edition.
+export { WaitlistButton } from './WaitlistButton';
+export type { WaitlistButtonProps } from './WaitlistButton';
+export { WaitlistAutoJoin } from './WaitlistAutoJoin';
+export type { WaitlistAutoJoinProps } from './WaitlistAutoJoin';
+export { useWaitlistAction } from './use-waitlist-action';
+export type { UseWaitlistActionResult } from './use-waitlist-action';
+export {
+  buildWaitlistSignupRedirect,
+  resolveWaitlistButtonState,
+  waitlistAutoJoinPath,
+} from './waitlist-button-state';
+export type { WaitlistButtonState } from './waitlist-button-state';

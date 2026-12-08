@@ -193,12 +193,23 @@ export class UpdateCourtRequestDTO {
   tags?: string[];
 }
 
+/** `sort` values for `GET /v1/admin/courts` (TASK_97, decision 1). `updated`
+ *  (default) is today's order; `name`/`country` are ascending. */
+export const ADMIN_COURT_LIST_SORTS = ['updated', 'name', 'country'] as const;
+export type AdminCourtListSort = (typeof ADMIN_COURT_LIST_SORTS)[number];
+
 /** Parsed, validated `GET /v1/admin/courts` query (manual parse — a GET's query
  *  params have no metatype for the global ValidationPipe to validate, same as
  *  the public `parseCourtListQuery` in `courts/courts.dto.ts`). */
 export interface AdminCourtListQuery {
   q?: string;
   status?: CourtStatus;
+  /** TASK_97 — exact-match filters; an unknown id simply yields an empty page,
+   *  never a 400 (decision 1). */
+  editionId?: string;
+  countryId?: string;
+  regionId?: string;
+  sort: AdminCourtListSort;
   page: number;
   pageSize: number;
 }
@@ -211,6 +222,30 @@ function str(value: unknown): string | undefined {
 
 function enumValue<T extends string>(value: unknown, allowed: readonly T[], field: string): T | undefined {
   const s = str(value);
+  if (s === undefined) return undefined;
+  if (!(allowed as readonly string[]).includes(s)) {
+    throw new BadRequestException(`Query param "${field}" must be one of: ${allowed.join(', ')} (got "${s}").`);
+  }
+  return s as T;
+}
+
+/** Like `str`, but a non-string value (e.g. a repeated `?editionId=a&editionId=b`
+ *  query key, which Express parses to an array) is a 400 rather than silently
+ *  treated as absent (TASK_97, decision 1 — "a malformed value (non-string/
+ *  array) → 400"). Used only for the new id filters/`sort`, which — unlike
+ *  `q`/`status` above — are exact-match lookups where silently ignoring a
+ *  malformed value could mask the admin's own typo. */
+function strictStr(value: unknown, field: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') {
+    throw new BadRequestException(`Query param "${field}" must be a single string value.`);
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function strictEnumValue<T extends string>(value: unknown, allowed: readonly T[], field: string): T | undefined {
+  const s = strictStr(value, field);
   if (s === undefined) return undefined;
   if (!(allowed as readonly string[]).includes(s)) {
     throw new BadRequestException(`Query param "${field}" must be one of: ${allowed.join(', ')} (got "${s}").`);
@@ -237,6 +272,10 @@ export function parseAdminCourtListQuery(raw: Record<string, unknown>): AdminCou
   return {
     q: str(raw.q),
     status: enumValue<CourtStatus>(raw.status, COURT_STATUSES, 'status'),
+    editionId: strictStr(raw.editionId, 'editionId'),
+    countryId: strictStr(raw.countryId, 'countryId'),
+    regionId: strictStr(raw.regionId, 'regionId'),
+    sort: strictEnumValue<AdminCourtListSort>(raw.sort, ADMIN_COURT_LIST_SORTS, 'sort') ?? 'updated',
     page,
     pageSize,
   };

@@ -28,6 +28,7 @@ import { getClientRepositories } from '@/lib/repositories.client';
 import { useElementPending } from '@/components/navigation';
 import { InlineSpinner } from '@/components/ui';
 import { PaywallCheckoutButton } from './PaywallCheckoutButton';
+import { WaitlistButton } from './WaitlistButton';
 import { resolveEditionRowState, shouldShowBundleRow } from './edition-row-state';
 
 export { resolveEditionRowState, shouldShowBundleRow } from './edition-row-state';
@@ -109,6 +110,15 @@ function EditionRow({
             edition={edition.slug}
             label="Unlock"
             className="btn btn-premium !h-8 !px-3.5 !text-[11px]"
+          />
+        </span>
+      ) : edition.status === 'coming_soon' ? (
+        <span className="shrink-0">
+          <WaitlistButton
+            slug={edition.slug}
+            name={edition.name}
+            initialWaitlisted={edition.waitlisted}
+            className="btn btn-secondary !h-8 !px-3.5 !text-[11px]"
           />
         </span>
       ) : (

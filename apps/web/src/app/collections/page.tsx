@@ -20,17 +20,22 @@ import { getViewerAuthState } from '@/lib/session.server';
 // never import a repository or @tennis/mock-data.
 //
 // ── THE READS ───────────────────────────────────────────────────────────────────────────
-// TWO reads, both public, in parallel:
+// TWO reads, in parallel:
 //   • `collections.list()` — the whole published set. The featured strip and the curated
 //     list are two views of the SAME array (the strip is its first `FEATURED_MAX`,
 //     TASK_60's desktop count), derived here in memory rather than fetched twice. A second
 //     `list({ featured: true })` call would be a round-trip for a subset this array
 //     already contains, and would let the two sections disagree if the reads straddled a
-//     publish — the same reasoning `app/page.tsx` records for Home.
+//     publish — the same reasoning `app/page.tsx` records for Home. VIEWER-AWARE
+//     (TASK_95B): read through the request-scoped `protectedRepos` — `CollectionDTO.
+//     viewerHasAccess` (TASK_95) depends on the caller's session, so the bare singleton
+//     would always compute it as a guest, locking every collection for a real owner.
 //   • `countries.list()` — the country aggregate Feature 75 shipped (`GET /v1/countries`),
 //     reached through the SAME central factory as every other domain. There is no second
 //     way to reach it: no direct `HttpCountryRepository` construction, no fetch in a
 //     component, no hardcoded country array (the prototype's lines 227–234 are gone).
+//     `CountryDTO` carries no viewer-dependent field, so this one stays on the cookie-less
+//     singleton — there is no session to forward and nothing for a missing one to break.
 //
 // A THIRD, PROTECTED read (Task 42) seeds each editorial collection card's save heart
 // with this visitor's real saved-collections set — the same degrade-on-`AuthRequiredError`
@@ -65,7 +70,12 @@ export default async function CollectionsPage() {
   const protectedRepos = await getRepositoriesForRequest();
 
   const [collections, countries, { signedIn, isMember }] = await Promise.all([
-    repositories.collections.list(),
+    // TASK_95B: `CollectionDTO.viewerHasAccess` (TASK_95) is viewer-aware — the bare
+    // `repositories` singleton carries no session, so it always reads as a guest. Use
+    // the request-scoped `protectedRepos` instead so an owner's lock chips agree with
+    // their real access. `countries.list()` carries no viewer-dependent field, so it
+    // stays on the cookie-less singleton (no session to forward, nothing to fix).
+    protectedRepos.collections.list(),
     repositories.countries.list(),
     // Nav viewer state (TASK_89) — the same protected `/v1/me` read this page used to
     // make only implicitly, via the saved-collections degrade below.

@@ -5,6 +5,7 @@ import { AppShell, PageContainer } from '@/components/layout';
 import { navViewerFrom } from '@/components/layout/nav-items';
 import { PendingLink } from '@/components/navigation';
 import { EditionPurchaseList } from '@/features/billing';
+import { MembershipCollections } from '@/features/collections';
 import { PAYWALL_COPY } from '@/features/paywall';
 import { getRepositoriesForRequest } from '@/lib/repositories.server';
 import { getViewerAuthState } from '@/lib/session.server';
@@ -32,6 +33,12 @@ import { getViewerAuthState } from '@/lib/session.server';
 //
 // NOT `overHero` — a plain header band like the static legal/about pages, not a
 // full-bleed hero.
+//
+// TASK_95 item 5 additions: a "Collections" marketing showcase below the benefits list
+// and above the terms line — the first 6 editorial collections from this page's own
+// `repositories.collections.list()` read, rendered by the client island
+// `MembershipCollections` (purely local "Load more" state, no extra fetch). A failed
+// read degrades to an empty array, which that component renders as nothing.
 
 export const metadata: Metadata = {
   title: 'Membership — The Tennis Map',
@@ -77,13 +84,18 @@ const BENEFIT_ICONS: ReactNode[] = [<PinGlyph key="pin" />, <CalendarGlyph key="
 
 export default async function MembershipPage() {
   const repositories = await getRepositoriesForRequest();
-  const [{ signedIn, isMember }, editionsResponse] = await Promise.all([
+  const [{ signedIn, isMember }, editionsResponse, collectionsResponse] = await Promise.all([
     getViewerAuthState(),
     // A failed read degrades to no `initialData` — `EditionPurchaseList` fetches
     // client-side itself and has its own retry state, so this page never crashes over
     // it (TASK_89 carry-over from the TASK_88 review).
     repositories.courts.listEditions().catch(() => null),
+    // TASK_95 item 5 — the Collections showcase below. A failed read degrades to an
+    // omitted section (never a broken page): `MembershipCollections` already renders
+    // nothing for an empty array.
+    repositories.collections.list().catch(() => []),
   ]);
+  const editorialCollections = collectionsResponse.filter((c) => c.type === 'editorial');
 
   // The first LIVE edition — feeds the optional hero photo + "<name> Map · <N> courts"
   // line (item 10b). Omitted entirely (not faked) when the read failed or nothing is
@@ -134,6 +146,10 @@ export default async function MembershipPage() {
               </li>
             ))}
           </ul>
+
+          <div className="mt-10">
+            <MembershipCollections collections={editorialCollections} />
+          </div>
 
           {!signedIn ? (
             <p className="mt-6 text-center text-[13px] text-stone">

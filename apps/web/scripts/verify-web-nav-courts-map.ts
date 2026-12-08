@@ -136,6 +136,7 @@ function edition(overrides: Partial<EditionDTO> = {}): EditionDTO {
     price: { amountCents: 4900, currency: 'EUR', label: '€49' },
     courts: { total: 10, open: 2, locked: 8 },
     previewImageUrl: null,
+    waitlisted: false,
     ...overrides,
   };
 }

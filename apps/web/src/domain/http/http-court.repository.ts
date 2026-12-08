@@ -43,6 +43,7 @@
 import type {
   CourtDTO,
   CourtSummaryDTO,
+  EditionWaitlistJoinDTO,
   EditionsResponseDTO,
   ExactLocationDTO,
   MapPinDTO,
@@ -52,9 +53,11 @@ import type { BBox, CourtFilter } from '../courts/court.types';
 import {
   AuthRequiredError,
   buildQuery,
+  deleteJson,
   getJson,
   getJsonOrNull,
   HttpError,
+  postJson,
   type HttpAuthOptions,
 } from './http-client';
 
@@ -165,5 +168,15 @@ export class HttpCourtRepository implements CourtRepository {
   /** GET /v1/editions — viewer-aware (forwards `this.auth` so `owned`/`purchasable` reflect the real caller). */
   async listEditions(): Promise<EditionsResponseDTO> {
     return getJson<EditionsResponseDTO>('/editions', this.auth);
+  }
+
+  /** POST /v1/editions/:slug/waitlist — no request body (the email is the account's own). */
+  async joinEditionWaitlist(slug: string): Promise<EditionWaitlistJoinDTO> {
+    return postJson<EditionWaitlistJoinDTO>(`/editions/${slug}/waitlist`, undefined, this.auth);
+  }
+
+  /** DELETE /v1/editions/:slug/waitlist — no request body. */
+  async leaveEditionWaitlist(slug: string): Promise<EditionWaitlistJoinDTO> {
+    return deleteJson<EditionWaitlistJoinDTO>(`/editions/${slug}/waitlist`, this.auth);
   }
 }

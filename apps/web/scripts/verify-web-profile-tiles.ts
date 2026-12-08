@@ -77,6 +77,7 @@ function makeEdition(overrides: Partial<EditionDTO> & Pick<EditionDTO, 'slug' | 
     price: null,
     courts: { total: 0, open: 0, locked: 0 },
     previewImageUrl: null,
+    waitlisted: false,
     ...overrides,
   };
 }
@@ -251,8 +252,12 @@ function verifyProfileTilesSource(): void {
       /Purchase details/.test(src),
   );
   expectTrue(
-    '"My lists" (owner only) links to /saved?tab=collections and shows the real count',
-    /maps\.owner[\s\S]{0,400}href="\/saved\?tab=collections"[\s\S]{0,500}\{collectionsCount\}/.test(src),
+    'the owner-only "My lists" row is gone (TASK_95) — no collectionsCount prop left',
+    !/My lists/.test(stripComments(src)) && !/collectionsCount/.test(src),
+  );
+  expectTrue(
+    'a Collections section (TASK_95) renders for EVERY viewer, not gated by maps.owner',
+    /<ProfileCollectionsSection/.test(src) && !/maps\.owner[\s\S]{0,120}<ProfileCollectionsSection/.test(src),
   );
   expectTrue(
     'Account settings row reuses SettingsAccountRow (the same edit-profile modal Settings uses)',

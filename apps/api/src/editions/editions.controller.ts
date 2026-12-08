@@ -27,7 +27,8 @@ export class EditionsController {
   @Header('Cache-Control', 'private, no-store')
   @Header('Vary', 'Cookie, Authorization')
   async list(@CurrentUser() user: AuthContext | undefined): Promise<EditionsResponseDTO> {
-    const access = await this.entitlements.getAccess(user?.userId ?? null);
-    return this.editions.list(access);
+    const userId = user?.userId ?? null;
+    const access = await this.entitlements.getAccess(userId);
+    return this.editions.list(access, userId);
   }
 }

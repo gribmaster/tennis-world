@@ -4,7 +4,9 @@
 // badge) — that one goes away with Home in TASK_58, so it is left as-is rather than
 // migrated to this component now.
 
-function LockGlyph() {
+// Exported (TASK_95 decision B3) so the collection-card lock chip can reuse the exact
+// same glyph instead of a new asset.
+export function LockGlyph() {
   return (
     <svg
       width="9"

@@ -2,30 +2,37 @@
 
 import type { ReactNode } from 'react';
 import Image from 'next/image';
-import type { CourtSummaryDTO, UserProfileDTO } from '@tennis/contracts';
+import type { CollectionDTO, CourtSummaryDTO, UserCollectionDTO, UserProfileDTO } from '@tennis/contracts';
 import { PendingCardLink, PendingLink } from '@/components/navigation';
 import { courtDisplay } from '@/components/court';
 import { SignOutButton } from '@/features/auth';
 import { ProfileMapsTileButton, ProfileMapsModalTrigger } from './ProfileMapsTileButton';
+import { ProfileCollectionsSection } from './ProfileCollectionsSection';
 import { SettingsAccountRow } from './SettingsAccountRow';
 import type { MapsTileData } from './profile-maps-tile';
 
-// ProfileTiles — the body of the /profile screen below `ProfileHeader` (TASK_93 item 11
-// replaced the old MAPS/SAVED/COLLECTIONS tile grid entirely; references
-// `img/profile_2.jpg` free / `img/profile_3.jpg` owner):
-//   1. "Saved places" — up to 3 of the viewer's saved courts, only when they have any.
-//   2. The collection card — an owner sees the purchased-maps card
-//      (`ProfileMapsTileButton`, unchanged mechanism, now also carrying a
-//      "Purchased · N courts" line); a free visitor sees an "Unlock the full
-//      collection" card linking to `/membership`.
-//   3. "Purchase details" (owner only) — opens the SAME "My maps" modal as the card
+// ProfileTiles — the body of the /profile screen below `ProfileHeader`. TASK_93 item 11
+// replaced the old MAPS/SAVED/COLLECTIONS tile grid entirely; TASK_95 item 6 then
+// replaced the owner-only "My lists" row with a "Collections" section shown to every
+// viewer (references `img/profile_2.jpg` free / `img/profile_3.jpg` owner for the
+// surviving pieces). Section order on the page:
+//   1. The collection card — an owner sees the purchased-maps card
+//      (`ProfileMapsTileButton`, unchanged mechanism, carrying a "Purchased · N courts"
+//      line); a free visitor sees an "Unlock the full collection" card linking to
+//      `/membership`.
+//   2. "Saved places" — up to 3 of the viewer's saved courts, only when they have any.
+//   3. "Collections" (TASK_95) — `ProfileCollectionsSection`: the viewer's own folders
+//      ("Your lists") and the editorial collections they saved ("Saved collections"),
+//      shown for BOTH free and owner viewers, max 3 rows per group. See that
+//      component's own header comment for the full rule.
+//   4. "Purchase details" (owner only) — opens the SAME "My maps" modal as the card
 //      above, via the shared `ProfileMapsModalTrigger` island.
-//   4. "Account settings" — opens the same `EditProfileModal` the Settings screen does.
-//   5. "My lists" (owner only) — links to `/saved?tab=collections`, shows the count.
+//   5. "Account settings" — opens the same `EditProfileModal` the Settings screen does.
 //   6. "Log out".
 //
-// The old SAVED/COLLECTIONS small stat tiles are gone — the saved-places list and the
-// "My lists" row replace them (TASK_93 item 11 decision).
+// The old SAVED/COLLECTIONS small stat tiles are gone (TASK_93); the owner-only "My
+// lists" row that TASK_93 added is ALSO gone (TASK_95) — `ProfileCollectionsSection`
+// replaces it for every viewer, not just owners.
 //
 // `'use client'` (unlike the pre-TASK_93 version of this file): the "Purchase details"
 // row passes a `render` FUNCTION prop to `ProfileMapsModalTrigger` — a Server Component
@@ -38,7 +45,10 @@ export interface ProfileTilesProps {
   user: UserProfileDTO;
   maps: MapsTileData;
   savedCourts: CourtSummaryDTO[];
-  collectionsCount: number;
+  /** TASK_95 — the viewer's own folders, feeding the Collections section's "Your lists". */
+  userCollections: UserCollectionDTO[];
+  /** TASK_95 — editorial collections the viewer saved, feeding "Saved collections". */
+  savedEditorialCollections: CollectionDTO[];
   /** The first LIVE edition's preview image (owned or not) — feeds the FREE state's
    *  "Unlock the full collection" card. `null` ⇒ the neutral placeholder gradient. */
   freePreviewImageUrl: string | null;
@@ -87,16 +97,6 @@ function GearGlyph() {
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
       <circle cx="12" cy="12" r="3" />
       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-    </svg>
-  );
-}
-
-function ListGlyph() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <rect x="3" y="4" width="18" height="4" rx="1" />
-      <rect x="3" y="10" width="18" height="4" rx="1" />
-      <rect x="3" y="16" width="18" height="4" rx="1" />
     </svg>
   );
 }
@@ -199,13 +199,12 @@ export function ProfileTiles({
   user,
   maps,
   savedCourts,
-  collectionsCount,
+  userCollections,
+  savedEditorialCollections,
   freePreviewImageUrl,
 }: ProfileTilesProps) {
   return (
     <>
-      <SavedPlacesSection savedCourts={savedCourts} />
-
       <section className="mt-8">
         {maps.owner ? (
           <ProfileMapsTileButton
@@ -217,6 +216,13 @@ export function ProfileTiles({
           <UnlockCollectionCard previewImageUrl={freePreviewImageUrl} />
         )}
       </section>
+
+      <SavedPlacesSection savedCourts={savedCourts} />
+
+      <ProfileCollectionsSection
+        userCollections={userCollections}
+        savedEditorialCollections={savedEditorialCollections}
+      />
 
       <section className="mt-6 overflow-hidden rounded-lg bg-paper md:rounded-[14px]">
         {maps.owner ? (
@@ -251,24 +257,6 @@ export function ProfileTiles({
             </RowIcon>
           }
         />
-
-        {maps.owner ? (
-          <>
-            <div className="h-px bg-hairline" />
-            <PendingLink href="/saved?tab=collections" className={ROW_CLASS}>
-              <span className="flex w-full items-center gap-3">
-                <RowIcon>
-                  <ListGlyph />
-                </RowIcon>
-                <span className="block flex-1 text-left text-[14px] font-normal text-ink">
-                  My lists
-                </span>
-                <span className="text-[12px] text-stone">{collectionsCount}</span>
-                <ChevronGlyph />
-              </span>
-            </PendingLink>
-          </>
-        ) : null}
 
         <div className="h-px bg-hairline" />
         <SignOutButton

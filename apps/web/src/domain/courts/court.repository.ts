@@ -13,6 +13,7 @@
 import type {
   CourtDTO,
   CourtSummaryDTO,
+  EditionWaitlistJoinDTO,
   EditionsResponseDTO,
   ExactLocationDTO,
   MapPinDTO,
@@ -60,4 +61,20 @@ export interface CourtRepository {
    * all-editions bundle. No UI reads this yet (TASK_88-90) — data-layer only.
    */
   listEditions(): Promise<EditionsResponseDTO>;
+
+  /**
+   * TASK_96 — join the "notify me" waiting list for a `coming_soon` edition
+   * (a slug). SESSION REQUIRED in `api` mode: throws `AuthRequiredError` on
+   * 401 (no session), `HttpError` on any other non-2xx (404 unknown slug, 409
+   * when the edition is already `live`). Idempotent — joining twice is a
+   * no-op, still resolving `{ joined: true }`.
+   */
+  joinEditionWaitlist(slug: string): Promise<EditionWaitlistJoinDTO>;
+
+  /**
+   * TASK_96 — leave the waiting list. SESSION REQUIRED in `api` mode; same
+   * error shape as {@link joinEditionWaitlist}. Idempotent — leaving twice,
+   * or leaving an entry that never existed, is still `{ joined: false }`.
+   */
+  leaveEditionWaitlist(slug: string): Promise<EditionWaitlistJoinDTO>;
 }

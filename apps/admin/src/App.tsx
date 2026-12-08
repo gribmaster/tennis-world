@@ -12,6 +12,7 @@ import { CourtListPage } from './pages/CourtListPage';
 import { CourtFormPage } from './pages/CourtFormPage';
 import { CourtImportPage } from './pages/CourtImportPage';
 import { EditionsPage } from './pages/EditionsPage';
+import { WaitlistPage } from './pages/WaitlistPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 export function App() {
@@ -47,6 +48,7 @@ export function App() {
                 <Route path="courts/import" element={<CourtImportPage />} />
                 <Route path="courts/:id/edit" element={<CourtFormPage />} />
                 <Route path="editions" element={<EditionsPage />} />
+                <Route path="waitlist" element={<WaitlistPage />} />
               </Route>
               <Route path="*" element={<NotFoundPage />} />
             </Routes>

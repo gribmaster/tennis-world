@@ -83,6 +83,12 @@ const FIXTURE_REGION_NAME = 'F73 Test Region';
 const FIXTURE_COUNTRY2_ISO = 'XY';
 const FIXTURE_COUNTRY2_NAME = 'F73 Test Country 2';
 const FIXTURE_REGION2_NAME = 'F73 Test Region 2';
+// A THIRD fixture country (TASK_97) — deliberately a DIFFERENT continent/edition
+// than the first two (which are both Europe) so the `editionId` list filter has
+// something real to distinguish.
+const FIXTURE_COUNTRY3_ISO = 'XW';
+const FIXTURE_COUNTRY3_NAME = 'F73 Test Country 3';
+const FIXTURE_REGION3_NAME = 'F73 Test Region 3';
 
 function adminEmail(name: string): string {
   return `${EMAIL_PREFIX}admin-${name}${EMAIL_DOMAIN}`;
@@ -310,6 +316,31 @@ async function ensureSecondFixtureCountryRegion(): Promise<{ countryId: string; 
     existingRegion ??
     (await prisma.region.create({
       data: { countryId: country.id, name: FIXTURE_REGION2_NAME, lat: 20, lng: 20 },
+    }));
+  return { countryId: country.id, regionId: region.id };
+}
+
+/** A third fixture country, on a DIFFERENT continent/edition (Asia) than the
+ *  first two (TASK_97) — lets the `editionId` filter test distinguish "this
+ *  edition" from "a different edition" with a real row, not just an absence. */
+async function ensureThirdFixtureCountryRegion(): Promise<{ countryId: string; regionId: string }> {
+  const country = await prisma.country.upsert({
+    where: { isoCode: FIXTURE_COUNTRY3_ISO },
+    create: {
+      name: FIXTURE_COUNTRY3_NAME,
+      isoCode: FIXTURE_COUNTRY3_ISO,
+      continent: 'Asia',
+      editionId: editionIdForContinent('Asia'),
+    },
+    update: {},
+  });
+  const existingRegion = await prisma.region.findFirst({
+    where: { countryId: country.id, name: FIXTURE_REGION3_NAME },
+  });
+  const region =
+    existingRegion ??
+    (await prisma.region.create({
+      data: { countryId: country.id, name: FIXTURE_REGION3_NAME, lat: 30, lng: 30 },
     }));
   return { countryId: country.id, regionId: region.id };
 }
@@ -955,6 +986,164 @@ async function main(): Promise<void> {
     const statusRes = await adminFetch('/admin/courts?status=draft', { token: main.token });
     expectTrue('status=draft filter includes the (now draft) fixture', (statusRes.body as { items: { id: string }[] }).items.some((i) => i.id === mainCourtId));
     expectTrue('drafts appear in the admin list', (statusRes.body as { items: { status: string }[] }).items.every((i) => i.status === 'draft'));
+  }
+
+  // ═══ TASK_97 — courts list: editionId/countryId/regionId filters + sort ═══════════
+  console.log('\n── Admin courts list: editionId/countryId/regionId filters + sort ──');
+  let europeEditionId: string;
+  let asiaEditionId: string;
+  {
+    const { countryId: asiaCountryId, regionId: asiaRegionId } = await ensureThirdFixtureCountryRegion();
+    europeEditionId = editionIdForContinent('Europe');
+    asiaEditionId = editionIdForContinent('Asia');
+
+    const asiaCourtRes = await adminFetch('/admin/courts', {
+      method: 'POST',
+      token: main.token,
+      json: baseCourtPayload('asia-edition-fixture', asiaCountryId, asiaRegionId),
+    });
+    expectTrue('create a draft court in the Asia-edition fixture country → 201', asiaCourtRes.status === 201, `got ${asiaCourtRes.status}`);
+    const asiaCourtId = (asiaCourtRes.body as { id: string }).id;
+
+    // editionId — exact match, an unknown id yields an empty page (no 400).
+    const europeList = await adminFetch(`/admin/courts?editionId=${europeEditionId}&pageSize=100`, { token: main.token });
+    const europeIds = (europeList.body as { items: { id: string }[] }).items.map((i) => i.id);
+    expectTrue('editionId=<europe> includes the Europe-edition fixture court', europeIds.includes(mainCourtId));
+    expectTrue('editionId=<europe> excludes the Asia-edition fixture court', !europeIds.includes(asiaCourtId));
+
+    const asiaList = await adminFetch(`/admin/courts?editionId=${asiaEditionId}&pageSize=100`, { token: main.token });
+    const asiaIds = (asiaList.body as { items: { id: string }[] }).items.map((i) => i.id);
+    expectTrue('editionId=<asia> includes the Asia-edition fixture court', asiaIds.includes(asiaCourtId));
+    expectTrue('editionId=<asia> excludes the Europe-edition fixture court', !asiaIds.includes(mainCourtId));
+
+    const unknownEdition = await adminFetch('/admin/courts?editionId=does-not-exist-xyz', { token: main.token });
+    expectTrue(
+      'unknown editionId → 200, empty page, total 0 (never a 400)',
+      unknownEdition.status === 200 && (unknownEdition.body as { total: number; items: unknown[] }).total === 0,
+      `got ${unknownEdition.status} ${JSON.stringify(unknownEdition.body)}`,
+    );
+
+    // countryId / regionId — exact match.
+    const countryList = await adminFetch(`/admin/courts?countryId=${countryId}&pageSize=100`, { token: main.token });
+    const countryIds = (countryList.body as { items: { id: string }[] }).items.map((i) => i.id);
+    expectTrue('countryId filter includes the fixture court in that country', countryIds.includes(mainCourtId));
+    expectTrue('countryId filter excludes the Asia-country fixture court', !countryIds.includes(asiaCourtId));
+
+    const regionList = await adminFetch(`/admin/courts?regionId=${regionId}&pageSize=100`, { token: main.token });
+    const regionIds = (regionList.body as { items: { id: string }[] }).items.map((i) => i.id);
+    expectTrue('regionId filter includes the fixture court in that region', regionIds.includes(mainCourtId));
+    expectTrue('regionId filter excludes the Asia-region fixture court', !regionIds.includes(asiaCourtId));
+
+    const unknownCountry = await adminFetch('/admin/courts?countryId=does-not-exist-xyz', { token: main.token });
+    expectTrue(
+      'unknown countryId → 200, empty page, total 0',
+      unknownCountry.status === 200 && (unknownCountry.body as { total: number }).total === 0,
+      `got ${unknownCountry.status} ${JSON.stringify(unknownCountry.body)}`,
+    );
+
+    // Combined with AND + the existing status filter.
+    const combined = await adminFetch(
+      `/admin/courts?countryId=${countryId}&regionId=${regionId}&status=draft&pageSize=100`,
+      { token: main.token },
+    );
+    const combinedItems = (combined.body as { items: { id: string; status: string }[] }).items;
+    expectTrue('countryId+regionId+status=draft combine with AND and still include the fixture', combinedItems.some((i) => i.id === mainCourtId));
+    expectTrue('combined filter: every row matches status=draft', combinedItems.every((i) => i.status === 'draft'));
+
+    // Malformed (non-string/array) → 400, never silently ignored.
+    const arrayEditionId = await adminFetch('/admin/courts?editionId=a&editionId=b', { token: main.token });
+    expectTrue('repeated editionId query key (array) → 400', arrayEditionId.status === 400, `got ${arrayEditionId.status}`);
+    const arrayCountryId = await adminFetch('/admin/courts?countryId=a&countryId=b', { token: main.token });
+    expectTrue('repeated countryId query key (array) → 400', arrayCountryId.status === 400, `got ${arrayCountryId.status}`);
+    const arraySort = await adminFetch('/admin/courts?sort=updated&sort=name', { token: main.token });
+    expectTrue('repeated sort query key (array) → 400', arraySort.status === 400, `got ${arraySort.status}`);
+    const badSort = await adminFetch('/admin/courts?sort=not-a-real-sort', { token: main.token });
+    expectTrue('sort=<unknown value> → 400', badSort.status === 400, `got ${badSort.status}`);
+
+    // sort=name / sort=country — ascending, checked pairwise (collation-tolerant).
+    const byName = await adminFetch(`/admin/courts?pageSize=100&sort=name`, { token: main.token });
+    const namesInOrder = (byName.body as { items: { name: string }[] }).items.map((i) => i.name);
+    expectTrue(
+      'sort=name returns names in ascending order',
+      namesInOrder.every((n, i) => i === 0 || namesInOrder[i - 1]!.localeCompare(n) <= 0),
+      JSON.stringify(namesInOrder.slice(0, 20)),
+    );
+
+    const byCountry = await adminFetch(`/admin/courts?pageSize=100&sort=country`, { token: main.token });
+    const countriesInOrder = (byCountry.body as { items: { country: { name: string } }[] }).items.map((i) => i.country.name);
+    expectTrue(
+      'sort=country returns country names in ascending order',
+      countriesInOrder.every((n, i) => i === 0 || countriesInOrder[i - 1]!.localeCompare(n) <= 0),
+      JSON.stringify(countriesInOrder.slice(0, 20)),
+    );
+
+    const byUpdatedDefault = await adminFetch(`/admin/courts?pageSize=10`, { token: main.token });
+    expectTrue('sort omitted defaults to "updated" (today\'s order) — no 400', byUpdatedDefault.status === 200, `got ${byUpdatedDefault.status}`);
+
+    // Pagination totals stay correct once a filter is applied.
+    const dbCountryCount = await prisma.court.count({ where: { countryId } });
+    const page1 = await adminFetch(`/admin/courts?countryId=${countryId}&pageSize=1&page=1`, { token: main.token });
+    const page1Body = page1.body as { items: unknown[]; total: number };
+    expectTrue(
+      'filtered total matches a direct DB count',
+      page1Body.total === dbCountryCount,
+      `got total=${page1Body.total} want ${dbCountryCount}`,
+    );
+    expectTrue('pageSize=1 under a filter still returns exactly one item', page1Body.items.length === 1, `got ${page1Body.items.length}`);
+  }
+
+  // ═══ TASK_97 — per-map draftCourtCount/totalCourtCount ═════════════════════════════
+  console.log('\n── Admin editions list: draftCourtCount/totalCourtCount ────────────');
+  {
+    const editionsRes = await adminFetch('/admin/editions', { token: main.token });
+    expectTrue('GET /admin/editions → 200', editionsRes.status === 200, `got ${editionsRes.status}`);
+    const editionRows = editionsRes.body as Array<{
+      id: string;
+      publishedCourtCount: number;
+      draftCourtCount: number;
+      totalCourtCount: number;
+    }>;
+    expectTrue(
+      'every edition row carries draftCourtCount/totalCourtCount',
+      editionRows.every((e) => typeof e.draftCourtCount === 'number' && typeof e.totalCourtCount === 'number'),
+    );
+
+    for (const row of editionRows) {
+      const editionCountries = await prisma.country.findMany({ where: { editionId: row.id }, select: { id: true } });
+      const editionCountryIds = editionCountries.map((c) => c.id);
+      const editionCourts =
+        editionCountryIds.length > 0
+          ? await prisma.court.findMany({ where: { countryId: { in: editionCountryIds } }, select: { status: true } })
+          : [];
+      const expectedPublished = editionCourts.filter((c) => c.status === 'published').length;
+      const expectedDraft = editionCourts.filter((c) => c.status === 'draft').length;
+      expectTrue(
+        `edition ${row.id}: draftCourtCount matches a direct DB count`,
+        row.draftCourtCount === expectedDraft,
+        `got ${row.draftCourtCount} want ${expectedDraft}`,
+      );
+      expectTrue(
+        `edition ${row.id}: totalCourtCount = publishedCourtCount + draftCourtCount`,
+        row.totalCourtCount === row.publishedCourtCount + row.draftCourtCount &&
+          row.totalCourtCount === expectedPublished + expectedDraft,
+        `got total=${row.totalCourtCount} published=${row.publishedCourtCount} draft=${row.draftCourtCount}, want published=${expectedPublished} draft=${expectedDraft}`,
+      );
+    }
+
+    // The fixture itself proves this isn't vacuous for Europe: our own draft
+    // (mainCourtId) sits alongside the seeded data's published courts there.
+    const europeRow = editionRows.find((e) => e.id === europeEditionId);
+    expectTrue(
+      'Europe edition carries at least one draft court (our fixture) in its count',
+      !!europeRow && europeRow.draftCourtCount >= 1,
+      JSON.stringify(europeRow),
+    );
+    const asiaRow = editionRows.find((e) => e.id === asiaEditionId);
+    expectTrue(
+      'Asia edition carries at least one draft court (our fixture) in its count',
+      !!asiaRow && asiaRow.draftCourtCount >= 1,
+      JSON.stringify(asiaRow),
+    );
   }
 
   // ═══ TASK_76 Testing §1 — mapLinkUrl host-allowlist prototype-chain bypass ════════

@@ -15,6 +15,8 @@ import { AdminGeoController } from './geo/admin-geo.controller';
 import { AdminGeoService } from './geo/admin-geo.service';
 import { AdminEditionsController } from './editions/admin-editions.controller';
 import { AdminEditionsService } from './editions/admin-editions.service';
+import { AdminWaitlistController } from './waitlist/admin-waitlist.controller';
+import { AdminWaitlistService } from './waitlist/admin-waitlist.service';
 import { AdminImagesController } from './images/admin-images.controller';
 import { AdminImagesService } from './images/admin-images.service';
 import { AdminImageUploadRateLimitService } from './images/admin-image-upload-rate-limit.service';
@@ -62,6 +64,7 @@ export class AdminModule {
         AdminGeoController,
         AdminImagesController,
         AdminEditionsController,
+        AdminWaitlistController,
       ],
       providers: [
         { provide: ADMIN_AUTH_CONFIG, useValue: adminAuthConfig },
@@ -78,6 +81,7 @@ export class AdminModule {
         AdminImagesService,
         AdminImageUploadRateLimitService,
         AdminEditionsService,
+        AdminWaitlistService,
       ],
     };
   }

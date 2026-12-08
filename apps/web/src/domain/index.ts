@@ -185,7 +185,9 @@ export function getRepositories(
         // court read ignores it. With no auth (the bare singleton) that protected read
         // simply resolves to `null` (locked), never crashing a public court page.
         courts: new HttpCourtRepository(auth),
-        collections: new HttpCollectionRepository(),
+        // TASK_95B: carries `auth` so `CollectionDTO.viewerHasAccess` (TASK_95) reflects
+        // the real caller — see HttpCollectionRepository's own header comment.
+        collections: new HttpCollectionRepository(auth),
         // Public aggregate — no auth (GET /v1/countries takes no session).
         countries: new HttpCountryRepository(),
         journal: new HttpArticleRepository(),

@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import type { CollectionDTO } from '@tennis/contracts';
 import { PendingCardLink } from '@/components/navigation';
+import { LockGlyph } from '@/components/court';
 
 // CuratedCollectionCard — the row used in "Curated for You" (`CuratedCollectionsList`).
 //
@@ -35,6 +36,16 @@ export function CuratedCollectionCard({ collection }: CuratedCollectionCardProps
     >
       <span className="relative h-20 w-24 shrink-0 overflow-hidden rounded-[10px] md:h-[88px] md:w-[108px]">
         <Image src={collection.coverImageUrl} alt="" fill sizes="108px" className="object-cover" />
+        {/* Closed-lock chip, top-right (TASK_95 item B3) — same rule as `CollectionCard`. */}
+        {!collection.viewerHasAccess ? (
+          <span
+            role="img"
+            aria-label="Locked collection"
+            className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-pill bg-ink/50 text-paper backdrop-blur-[8px]"
+          >
+            <LockGlyph />
+          </span>
+        ) : null}
       </span>
 
       <span className="min-w-0 flex-1">

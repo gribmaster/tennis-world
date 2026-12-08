@@ -81,10 +81,15 @@ export default async function Home() {
   const slides = selectHeroSlides(courts);
 
   // The unlock banner's price line only (TASK_89) — never blocks Home over it.
+  // TASK_95B: gated on `!isMember`, which means "owns zero editions" (`isMember =
+  // ownsAllEditions || ownedEditionSlugs.length > 0` — session.server.ts). So for every
+  // real viewer who reaches this branch, `owned` is `false` for every edition, the SAME
+  // value an anonymous read already assumes — forwarding this viewer's session here
+  // could not change the computed `purchasable`/price line.
   let editionsResponse: EditionsResponseDTO | null = null;
   if (!isMember) {
     try {
-      editionsResponse = await repositories.courts.listEditions();
+      editionsResponse = await repositories.courts.listEditions(); // viewer-agnostic (TASK_95B) — see comment above
     } catch {
       editionsResponse = null;
     }

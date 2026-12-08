@@ -162,9 +162,34 @@ model Edition {
   // no endpoint ever deletes an Edition, so this is never exercised in
   // practice, but it is the correct guarantee.
   entitlements  Entitlement[]
+  // TASK_96 — "notify me" sign-ups for a `coming_soon` edition.
+  waitlistEntries EditionWaitlistEntry[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// TASK_96 — "coming soon" waiting list. A visitor on a `coming_soon` edition
+// taps "Notify me", which creates one row per (editionId, email) — idempotent,
+// enforced by the unique constraint below (a second join is a no-op, never a
+// duplicate). `email` is always the SIGNED-IN user's account email (lower-cased
+// + trimmed), never taken from a request body. `userId` is nullable with
+// `onDelete: SetNull` — if the account is ever deleted, the entry is KEPT (an
+// admin erase request deletes the row directly; CLAUDE.md §13) so admin counts
+// and exports stay correct, just anonymised. `editionId` is `onDelete: Restrict`
+// (same guarantee as every other Edition FK — no endpoint ever deletes an
+// Edition). `createdAt` doubles as the "joined" / consent timestamp.
+model EditionWaitlistEntry {
+  id        String   @id @default(cuid())
+  editionId String
+  edition   Edition  @relation(fields: [editionId], references: [id], onDelete: Restrict)
+  email     String
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+
+  @@unique([editionId, email])
+  @@index([editionId, createdAt])
 }
 
 model Region {
@@ -342,6 +367,9 @@ model User {
   // relation is optional on the Review side (userId String?), so this is the
   // signed-in author's reviews only.
   reviews              Review[]
+  // TASK_96 — "notify me" edition waiting-list entries. Kept (with `userId` set
+  // to null, see `EditionWaitlistEntry`) if the account is ever deleted.
+  editionWaitlistEntries EditionWaitlistEntry[]
 }
 
 // Phase-5 groundwork (Feature 61, Decision #12). Provider-correlation + lifecycle
