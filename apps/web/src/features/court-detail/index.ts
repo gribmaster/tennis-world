@@ -68,3 +68,7 @@ export type { CourtDetailBlurredDescriptionProps } from './CourtDetailBlurredDes
 // TASK_93 item 14: the pure Metadata-shaping function `generateMetadata` uses.
 export { buildCourtDetailMetadata } from './court-metadata';
 export type { CourtMetadataInput } from './court-metadata';
+
+// TASK_98: the pure three-state access derivation `loadCourtForViewer` uses.
+export { resolveCourtAccessState } from './court-access-state';
+export type { CourtAccessState, CourtAccessStateInput } from './court-access-state';

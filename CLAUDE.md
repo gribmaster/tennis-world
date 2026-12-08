@@ -1286,6 +1286,8 @@ reuse existing components/data, change markup/copy/ordering only. Full task doc:
   `verify:web-nav-courts-map`, `verify:web-editions`, `verify:web-profile-tiles`,
   `verify:web-billing`, `verify:api-parity`, `verify:google-oauth`.
 - TASK_94: no thumbnail strip; hero tap opens the lightbox.
+- TASK_98: a signed-out visitor on a free court sees the unlocked reading without
+  directions and a sign-up action; locked/premium unchanged.
 
 ### Client edits (TASK_95)
 

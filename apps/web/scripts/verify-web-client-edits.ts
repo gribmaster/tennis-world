@@ -39,6 +39,7 @@ import {
   resolveProfileStatusChipLabel,
 } from '../src/features/profile/profile-maps-tile';
 import { buildCourtDetailMetadata } from '../src/features/court-detail/court-metadata';
+import { resolveCourtAccessState } from '../src/features/court-detail/court-access-state';
 import type { CourtSummaryDTO } from '@tennis/contracts';
 import type { EditionDTO, EditionsResponseDTO } from '@tennis/contracts';
 
@@ -504,6 +505,124 @@ function verifyGenerateMetadataLockedBranch(): void {
   );
 }
 
+function verifyCourtAccessState(): void {
+  console.log(
+    '\n5f. TASK_98 — resolveCourtAccessState truth table + per-state metadata + the free_guest primary-action static scan',
+  );
+
+  // ── Full truth table ──────────────────────────────────────────────────────────────
+  // `hasExactLocation` always wins → 'open', regardless of isLocked/signedIn.
+  for (const isLocked of [false, true]) {
+    for (const signedIn of [false, true]) {
+      const state = resolveCourtAccessState({ hasExactLocation: true, isLocked, signedIn });
+      expectTrue(
+        `hasExactLocation=true, isLocked=${isLocked}, signedIn=${signedIn} → 'open'`,
+        state === 'open',
+        state,
+      );
+    }
+  }
+
+  // Guest + free court, no exact location → 'free_guest' (the defect this task fixes).
+  expectTrue(
+    "guest + free court, no exact location → 'free_guest'",
+    resolveCourtAccessState({ hasExactLocation: false, isLocked: false, signedIn: false }) ===
+      'free_guest',
+  );
+
+  // Signed-in + free court, no exact location (should not happen in practice) → 'locked',
+  // the safe fallback — never 'free_guest' for a viewer who IS signed in.
+  expectTrue(
+    "signed-in + free court, no exact location → 'locked' (the safe fallback, never 'free_guest')",
+    resolveCourtAccessState({ hasExactLocation: false, isLocked: false, signedIn: true }) ===
+      'locked',
+  );
+
+  // Guest + premium court → 'locked' (unchanged defect-free reading).
+  expectTrue(
+    "guest + premium court, no exact location → 'locked' (unchanged)",
+    resolveCourtAccessState({ hasExactLocation: false, isLocked: true, signedIn: false }) ===
+      'locked',
+  );
+
+  // Signed-in + premium court → 'locked' (unchanged).
+  expectTrue(
+    "signed-in + premium court, no exact location → 'locked' (unchanged)",
+    resolveCourtAccessState({ hasExactLocation: false, isLocked: true, signedIn: true }) ===
+      'locked',
+  );
+
+  // ── Metadata per state — free_guest gets the real name, locked stays generic ───────
+  const court = { name: 'Secret Sunset Club', country: 'France', region: 'Riviera', surface: 'Clay' };
+
+  const openState = resolveCourtAccessState({ hasExactLocation: true, isLocked: false, signedIn: true });
+  const openMeta = buildCourtDetailMetadata(court, openState !== 'locked');
+  expectTrue(
+    "'open' state's metadata carries the real name",
+    typeof openMeta.title === 'string' && openMeta.title.includes(court.name),
+    String(openMeta.title),
+  );
+
+  const freeGuestState = resolveCourtAccessState({
+    hasExactLocation: false,
+    isLocked: false,
+    signedIn: false,
+  });
+  const freeGuestMeta = buildCourtDetailMetadata(court, freeGuestState !== 'locked');
+  expectTrue(
+    "'free_guest' state's metadata ALSO carries the real name (a free court is public and indexable)",
+    typeof freeGuestMeta.title === 'string' && freeGuestMeta.title.includes(court.name),
+    String(freeGuestMeta.title),
+  );
+
+  const lockedState = resolveCourtAccessState({
+    hasExactLocation: false,
+    isLocked: true,
+    signedIn: false,
+  });
+  const lockedMeta = buildCourtDetailMetadata(court, lockedState !== 'locked');
+  const lockedJson = JSON.stringify(lockedMeta);
+  expectTrue(
+    "'locked' state's metadata stays the generic title, with the real name NOWHERE in title/description/openGraph/twitter",
+    lockedMeta.title === 'Premium Court — The Tennis Map' && !lockedJson.includes(court.name),
+    lockedJson,
+  );
+
+  // ── Static scan: page.tsx wires a sign-up primary action for free_guest ────────────
+  const pageSrc = stripComments(readSrc(join(SRC, 'app', 'courts', '[slug]', 'page.tsx')));
+
+  const primaryActionMatch = /primaryAction=\{([\s\S]*?)\n        \}\n        backControl=/.exec(
+    pageSrc,
+  );
+  expectTrue(
+    'renderUnlocked passes a `primaryAction` prop conditioned on state === \'free_guest\'',
+    !!primaryActionMatch && /state === 'free_guest'/.test(primaryActionMatch[1] ?? ''),
+    primaryActionMatch?.[1],
+  );
+  if (primaryActionMatch) {
+    const block = primaryActionMatch[1] ?? '';
+    expectTrue(
+      'that primaryAction block renders a PendingLink to /signup?redirectTo=...',
+      /<PendingLink[\s\S]*?href=\{`\/signup\?redirectTo=/.test(block),
+      block,
+    );
+    expectTrue(
+      'no href="#" fallback can render inside the free_guest primaryAction block (the inert Route fallback lives only in CourtDetailShell\'s default, never supplied here)',
+      !/href="#"/.test(block),
+      block,
+    );
+  }
+
+  // ── Static scan: renderLocked is never reached for free_guest ──────────────────────
+  // The ternary is the ONE fork point; `resolveCourtAccessState` never returns 'locked'
+  // for a guest on a free court (proven above), so this structural check plus the truth
+  // table together prove renderLocked cannot run for 'free_guest'.
+  expectTrue(
+    "the page's one fork point sends every non-'locked' state (open AND free_guest) to renderUnlocked, never renderLocked",
+    /return state === 'locked' \? renderLocked\(shared\) : renderUnlocked\(shared\);/.test(pageSrc),
+  );
+}
+
 function verifyGoogleAccountChooser(): void {
   console.log('\n5e. API google-auth.service.ts — buildAuthorizeUrl requests prompt=select_account');
   const servicePath = join(REPO_ROOT, 'apps', 'api', 'src', 'auth', 'google-auth.service.ts');
@@ -541,6 +660,7 @@ async function main(): Promise<void> {
   verifyGalleryStripRemoved();
   verifyCourtsGuestGate();
   verifyGenerateMetadataLockedBranch();
+  verifyCourtAccessState();
   verifyGoogleAccountChooser();
   summarize();
 }

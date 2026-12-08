@@ -2,7 +2,7 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { AppShell } from '@/components/layout';
-import { BackButton } from '@/components/navigation';
+import { BackButton, PendingLink } from '@/components/navigation';
 import { SurfaceChip } from '@/components/court/SurfaceChip';
 import { PremiumBadge } from '@/components/court/PremiumBadge';
 import { FreeBadge } from '@/components/court/FreeBadge';
@@ -15,6 +15,8 @@ import {
   CourtDetailNearbyStrip,
   CourtDetailReviewCard,
   buildCourtDetailMetadata,
+  resolveCourtAccessState,
+  type CourtAccessState,
 } from '@/features/court-detail';
 import { PaywallTrigger } from '@/features/paywall';
 import type { CourtDTO, CourtSummaryDTO, ExactLocationDTO, UserCollectionDTO } from '@tennis/contracts';
@@ -39,37 +41,52 @@ import { navViewerFrom, type Viewer } from '@/components/layout/nav-items';
 // still renders and the menu prompts sign-in instead of crashing. In MOCK mode the saved
 // reads never 401, so `signedIn` is always true there.
 //
-// ENTITLEMENT (Feature 64): the locked/unlocked state derives ENTIRELY from the REAL
-// protected exact-location unlock (`GET /v1/me/courts/:slug/exact-location`, Feature 63) —
-// attempted for EVERY court regardless of `court.isLocked` (that flag describes imported
-// content, not viewer entitlement), with the same session cookie, and degraded to "locked"
-// for a logged-out / non-entitled / unknown viewer (the repo maps 401/403/404 → null). An
-// entitled viewer gets back a `directionsUrl` (server-built from the exact coords) that
-// wires the real "Route" link (TASK_93 item 13 — was "Get directions"). NO Stripe, NO
-// checkout — the paywall CTA is
-// unchanged for locked users. The location placeholder still never receives or plots
-// lat/lng; only the opaque `directionsUrl` (never the raw coords) reaches the UI, in an
-// href. In MOCK mode there is no auth/entitlement seam, so locked courts stay locked.
+// ENTITLEMENT (Feature 64, extended to a THIRD state by TASK_98): the access state
+// derives from the REAL protected exact-location unlock
+// (`GET /v1/me/courts/:slug/exact-location`, Feature 63) — attempted for EVERY court
+// regardless of `court.isLocked` (that flag describes imported content, not viewer
+// entitlement), with the same session cookie — PLUS `court.isLocked` and
+// `getViewerAuthState().signedIn` (the cached `/v1/me` read; no new read), combined by
+// the pure `resolveCourtAccessState` (`features/court-detail/court-access-state.ts`):
+//   • exact location present              → `'open'`
+//   • no exact location, free, signed OUT → `'free_guest'` (TASK_98 — was wrongly
+//     folded into "locked": a guest only lacks an account, the court itself is free)
+//   • everything else                     → `'locked'` (every premium court for a
+//     guest/free viewer, and a signed-in viewer who somehow gets no exact location on a
+//     free court)
+// An entitled (`'open'`) viewer gets back a `directionsUrl` (server-built from the exact
+// coords) that wires the real "Route" link (TASK_93 item 13 — was "Get directions"). NO
+// Stripe, NO checkout — the paywall CTA is unchanged for `'locked'` users. The location
+// placeholder still never receives or plots lat/lng; only the opaque `directionsUrl`
+// (never the raw coords) reaches the UI, in an href. In MOCK mode there is no
+// auth/entitlement seam, so locked courts stay locked.
 //
-// ── TWO RENDERINGS, ONE GATE (Features 78 + 79, reshaped by TASK_59) ────────────────────
-// The data prologue below — including every line of the entitlement derivation — is
-// SHARED and UNCHANGED by every redesign; only the final `return` forks:
+// ── THREE STATES, TWO RENDERINGS (Features 78 + 79, reshaped by TASK_59, extended by
+//    TASK_98) ───────────────────────────────────────────────────────────────────────────
+// The data prologue below — including every line of the access derivation — is SHARED
+// and UNCHANGED by every redesign; only the final `return` forks:
 //
-//   • `locked === false` → `renderUnlocked()`: the v3 layout — mobile full-bleed hero +
-//     overlapping white card / desktop two-column grid (`CourtDetailShell`), tag strip,
-//     clamped-on-mobile/full-on-desktop description, two-column location block, nearby
-//     courts, a review card, and the save/share/collection/directions controls in a
-//     mobile floating action bar or a desktop inline row. The hero photo itself opens the
-//     lightbox at every breakpoint (TASK_94) — there is no separate thumbnail strip.
-//   • `locked === true`  → `renderLocked()`: the SAME shell and the same sections, in the
-//     locked reading — masked "Premium Court" title, a `PremiumBadge` + surface chip row,
-//     a muted "Name, location and contacts open after unlock." line, a fixed PLACEHOLDER
-//     description (never the real blurb, TASK_93 item 12), a plain grey "Unlock to
-//     reveal" location tile (no map, no address line, no button), and NO review/unlock
-//     card at all — the one CTA is the footer/bar's "Unlock the map" paywall trigger.
+//   • `state !== 'locked'` (`'open'` OR `'free_guest'`) → `renderUnlocked()`: the v3
+//     layout — mobile full-bleed hero + overlapping white card / desktop two-column grid
+//     (`CourtDetailShell`), tag strip, clamped-on-mobile/full-on-desktop description,
+//     two-column location block, nearby courts, a review card, and the
+//     save/share/collection/directions controls in a mobile floating action bar or a
+//     desktop inline row. The hero photo itself opens the lightbox at every breakpoint
+//     (TASK_94) — there is no separate thumbnail strip. `'free_guest'` renders this SAME
+//     branch with no `directionsUrl` (there is none to have) and a "Sign up to see
+//     location" primary action in place of the "Route" link (TASK_98) — everything else
+//     (name, location line, FREE badge, tags, description, gallery, review card,
+//     share/save/add-to-list) is identical to `'open'`.
+//   • `state === 'locked'` → `renderLocked()`: the SAME shell and the same sections, in
+//     the locked reading — masked "Premium Court" title, a `PremiumBadge` + surface chip
+//     row, a muted "Name, location and contacts open after unlock." line, a fixed
+//     PLACEHOLDER description (never the real blurb, TASK_93 item 12), a plain grey
+//     "Unlock to reveal" location tile (no map, no address line, no button), and NO
+//     review/unlock card at all — the one CTA is the footer/bar's "Unlock the map"
+//     paywall trigger.
 //
-// Both branches receive `locked` and `directionsUrl` as PROPS from the single computation
-// below. Neither re-derives entitlement, neither calls the exact-location endpoint, and no
+// Both branches receive `state` and `directionsUrl` as PROPS from the single computation
+// below. Neither re-derives access, neither calls the exact-location endpoint, and no
 // component on either path receives a coordinate.
 //
 // ── THE LOCKED PAGE'S MASKS ARE PRESENTATION, NOT A GATE (Feature 79) ────────────────────
@@ -94,21 +111,29 @@ import { navViewerFrom, type Viewer } from '@/components/layout/nav-items';
 // functions for the same request, and `cache()` dedupes same-argument calls across that
 // whole render, not just within one function.
 //
-// Mirrors the entitlement derivation the page body used to inline: `getBySlug` (the
+// Mirrors the access derivation the page body used to inline: `getBySlug` (the
 // request-scoped, cookie-carrying read, so an entitled viewer's session reaches a locked
-// court's redaction) then `getExactLocation` — `locked` is `exactLocation === null`,
-// exactly Feature 64's rule. `court: null` (not found) reports `locked: true` too, purely
-// so a caller's destructuring never has to special-case it separately.
+// court's redaction) then `getExactLocation`, then `getViewerAuthState().signedIn`
+// (itself `cache()`-wrapped — see `lib/session.server.ts` — so this costs no extra
+// `/v1/me` round-trip). The three are combined by the pure `resolveCourtAccessState`
+// (TASK_98). `court: null` (not found) reports `state: 'locked'` too, purely so a
+// caller's destructuring never has to special-case it separately.
 const loadCourtForViewer = cache(async function loadCourtForViewer(slug: string): Promise<{
   court: CourtDTO | null;
-  locked: boolean;
+  state: CourtAccessState;
   exactLocation: ExactLocationDTO | null;
 }> {
   const protectedRepos = await getRepositoriesForRequest();
   const court = await protectedRepos.courts.getBySlug(slug);
-  if (!court) return { court: null, locked: true, exactLocation: null };
+  if (!court) return { court: null, state: 'locked', exactLocation: null };
   const exactLocation = await protectedRepos.courts.getExactLocation(court.slug);
-  return { court, locked: exactLocation === null, exactLocation };
+  const { signedIn } = await getViewerAuthState();
+  const state = resolveCourtAccessState({
+    hasExactLocation: exactLocation !== null,
+    isLocked: court.isLocked,
+    signedIn,
+  });
+  return { court, state, exactLocation };
 });
 
 // Per-court page metadata (TASK_93 item 14 — previously always used the court's REAL
@@ -117,7 +142,10 @@ const loadCourtForViewer = cache(async function loadCourtForViewer(slug: string)
 // component via `loadCourtForViewer`'s `cache()` wrapper, so this costs no extra
 // round-trip. The actual Metadata shape comes from the pure, unit-tested
 // `buildCourtDetailMetadata` (`features/court-detail/court-metadata.ts`) — this function
-// only resolves WHICH branch applies.
+// only resolves WHICH branch applies. `buildCourtDetailMetadata`'s `canOpen` means "the
+// court's name may be shown" (TASK_98): `state !== 'locked'` — true for BOTH `'open'`
+// and `'free_guest'`, since a free court is public and indexable regardless of whether
+// the visitor has an account.
 //
 // FALLBACK (TASK_93 item 14): `generateMetadata` runs before the request's cookies are
 // necessarily readable in every Next.js rendering path; if `loadCourtForViewer` throws
@@ -125,8 +153,10 @@ const loadCourtForViewer = cache(async function loadCourtForViewer(slug: string)
 // gates on the court's own (viewer-independent) `isLocked` flag instead of real per-
 // viewer access — every visitor then sees the generic title for a premium court, which
 // is still correct (never the real name) even though it isn't the precise per-viewer
-// answer. Either path reads PUBLIC fields only (`name`, `surface`, `country`, `region`);
-// neither ever sees `directionsUrl`, `lat` or `lng`.
+// answer. This already matches the `state !== 'locked'` rule above: a court that isn't
+// premium content is never locked for metadata purposes, in either path. Either path
+// reads PUBLIC fields only (`name`, `surface`, `country`, `region`); neither ever sees
+// `directionsUrl`, `lat` or `lng`.
 export async function generateMetadata({
   params,
 }: {
@@ -134,8 +164,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   try {
-    const { court, locked } = await loadCourtForViewer(slug);
-    return buildCourtDetailMetadata(court, !locked);
+    const { court, state } = await loadCourtForViewer(slug);
+    return buildCourtDetailMetadata(court, state !== 'locked');
   } catch {
     const court = await repositories.courts.getBySlug(slug);
     return buildCourtDetailMetadata(court, court !== null && !court.isLocked);
@@ -150,13 +180,13 @@ export default async function CourtDetailPage({
 }) {
   const { slug } = await params;
 
-  // The ONE court + access read (TASK_93 item 14), shared with `generateMetadata` via
-  // `cache()` — see that function's header. Carries the viewer's real session (TASK_72):
-  // an entitled visitor must still see a locked court's approximate position, and this
-  // page's own `locked` branch below depends on a locked court's `approxLat`/`approxLng`
-  // being genuinely absent for a non-entitled viewer (see `renderLocked`'s location
-  // block) rather than merely unused by it.
-  const { court, locked, exactLocation } = await loadCourtForViewer(slug);
+  // The ONE court + access read (TASK_93 item 14, three-state since TASK_98), shared
+  // with `generateMetadata` via `cache()` — see that function's header. Carries the
+  // viewer's real session (TASK_72): an entitled visitor must still see a locked court's
+  // approximate position, and this page's own `'locked'` branch below depends on a
+  // locked court's `approxLat`/`approxLng` being genuinely absent for a non-entitled
+  // viewer (see `renderLocked`'s location block) rather than merely unused by it.
+  const { court, state, exactLocation } = await loadCourtForViewer(slug);
   if (!court) {
     // Renders the default framework 404 — no custom not-found page needed (Task 8).
     notFound();
@@ -201,12 +231,13 @@ export default async function CourtDetailPage({
     }
   }
 
-  // ENTITLEMENT (Feature 64): `locked`/`exactLocation` came from `loadCourtForViewer`
-  // above — the REAL exact-location unlock (`GET /v1/me/courts/:slug/exact-location`,
-  // Feature 63) is the single source of truth, NOT `court.isLocked`. Passed down as
-  // props; components never recompute it. The Nearby Courts strip below masks EACH of
+  // ENTITLEMENT (Feature 64, extended by TASK_98): `state`/`exactLocation` came from
+  // `loadCourtForViewer` above — the REAL exact-location unlock
+  // (`GET /v1/me/courts/:slug/exact-location`, Feature 63), `court.isLocked` and
+  // `signedIn` are the single source of truth, NOT `court.isLocked` alone. Passed down
+  // as props; components never recompute it. The Nearby Courts strip below masks EACH of
   // its own cards off that card's own `viewerHasAccess` field (TASK_88) rather than off
-  // this court's `locked` result — a locked court the viewer genuinely owns stays
+  // this court's `state` result — a locked court the viewer genuinely owns stays
   // unlocked there regardless of what this specific court is.
   const locationLine = [court.country, court.region].filter(Boolean).join(' · ');
 
@@ -219,7 +250,7 @@ export default async function CourtDetailPage({
     court,
     related,
     locationLine,
-    locked,
+    state,
     exactLocation,
     savedCollections,
     memberCollectionIds,
@@ -228,14 +259,14 @@ export default async function CourtDetailPage({
     viewer: navViewerFrom({ signedIn, isMember }),
   };
 
-  return locked ? renderLocked(shared) : renderUnlocked(shared);
+  return state === 'locked' ? renderLocked(shared) : renderUnlocked(shared);
 }
 
 interface RenderProps {
   court: CourtDTO;
   related: CourtSummaryDTO[];
   locationLine: string;
-  locked: boolean;
+  state: CourtAccessState;
   exactLocation: ExactLocationDTO | null;
   savedCollections: UserCollectionDTO[];
   memberCollectionIds: string[];
@@ -264,11 +295,12 @@ function PinGlyph() {
   );
 }
 
-// ── UNLOCKED: the v3 layout (TASK_59) ────────────────────────────────────────────────────
+// ── UNLOCKED: the v3 layout (TASK_59), also serving `'free_guest'` (TASK_98) ────────────
 function renderUnlocked({
   court,
   related,
   locationLine,
+  state,
   exactLocation,
   savedCollections,
   memberCollectionIds,
@@ -294,7 +326,24 @@ function renderUnlocked({
         collections={savedCollections}
         memberCollectionIds={memberCollectionIds}
         // The opaque, server-built deep link only — never the coordinates behind it.
+        // Always `null` for `'free_guest'` — there is no protected read to have built
+        // one from.
         directionsUrl={exactLocation?.directionsUrl ?? null}
+        // `'free_guest'` (TASK_98): no directions to send a guest to, so the default
+        // "Route" action (which would fall back to an inert `href="#"` with no
+        // `directionsUrl`) is replaced by a sign-up prompt — the ONE primary action a
+        // guest sees on a free court. `'open'` keeps the default (passing `undefined`
+        // is the same as omitting the prop).
+        primaryAction={
+          state === 'free_guest' ? (
+            <PendingLink
+              href={`/signup?redirectTo=${encodeURIComponent(`/courts/${court.slug}`)}`}
+              className="btn btn-primary justify-center gap-2 whitespace-nowrap"
+            >
+              Sign up to see location
+            </PendingLink>
+          ) : undefined
+        }
         backControl={
           // The mobile pill overlay (CLAUDE.md §5), `md:hidden` — desktop gets
           // `desktopBackControl` below instead. TASK_89: the court-list surface moved
