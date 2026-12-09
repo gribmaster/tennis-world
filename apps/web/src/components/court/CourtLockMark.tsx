@@ -30,7 +30,7 @@ export function CourtLockMark({ state, variant = 'tile', className }: CourtLockM
         aria-label={label}
         className={['inline-flex text-ink', className ?? ''].filter(Boolean).join(' ')}
       >
-        <Icon size={14} strokeWidth={1.8} />
+        <Icon size={18} strokeWidth={1.8} />
       </span>
     );
   }
@@ -46,7 +46,7 @@ export function CourtLockMark({ state, variant = 'tile', className }: CourtLockM
         .filter(Boolean)
         .join(' ')}
     >
-      <Icon size={12} strokeWidth={2} />
+      <Icon size={18} strokeWidth={2} />
     </span>
   );
 }

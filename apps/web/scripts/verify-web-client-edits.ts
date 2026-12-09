@@ -643,7 +643,9 @@ function verifyLockIconsModule(): void {
   expectTrue('LockIcons.tsx exists', iconsSrc.length > 0);
   expectTrue('exports LockClosedIcon', /export function LockClosedIcon/.test(iconsSrc));
   expectTrue('exports LockOpenIcon', /export function LockOpenIcon/.test(iconsSrc));
-  expectTrue('every glyph is a stroke icon: fill="none" + stroke="currentColor"', (iconsSrc.match(/fill="none"/g) ?? []).length === 2 && (iconsSrc.match(/stroke="currentColor"/g) ?? []).length === 2);
+  // Owner decision (2026-12-10): keep a fixed grey stroke (#939393) rather than
+  // `currentColor` — deliberate, not a drift to revert.
+  expectTrue('every glyph is a stroke icon: fill="none" + a fixed stroke colour', (iconsSrc.match(/fill="none"/g) ?? []).length === 2 && (iconsSrc.match(/stroke="#939393"/g) ?? []).length === 2);
   expectTrue('neither glyph hard-codes the owner file\'s stroke="#383838"', !/#383838/.test(iconsSrc));
   expectTrue('every glyph carries aria-hidden', (iconsSrc.match(/aria-hidden/g) ?? []).length === 2);
 
