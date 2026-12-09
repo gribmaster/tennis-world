@@ -7,15 +7,12 @@
 import { LockClosedIcon } from '@/components/icons';
 
 // Exported (TASK_95 decision B3) so the collection-card lock chip can reuse the exact
-// same glyph instead of a new asset. Wrapped in its own `text-[#939393]` span (owner
-// decision 2026-12-10) so the glyph reads grey regardless of the surrounding element's
-// own text colour (e.g. the pill's white "Premium" label, the chip's aria-only paper).
+// same glyph instead of a new asset. No colour override here — inside the gold PREMIUM
+// pill the glyph keeps inheriting the pill's own white text colour (owner decision
+// 2026-12-10: the fixed grey #939393 is NOT wanted in the pill); the collection lock
+// chip, which wraps this in its own span, sets the grey itself at that call site.
 export function LockGlyph() {
-  return (
-    <span className="text-[#939393]">
-      <LockClosedIcon size={10} strokeWidth={2.2} />
-    </span>
-  );
+  return <LockClosedIcon size={10} strokeWidth={2.2} />;
 }
 
 export function PremiumBadge({ className }: { className?: string }) {

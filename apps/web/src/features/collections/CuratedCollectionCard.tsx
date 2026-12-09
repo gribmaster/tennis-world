@@ -41,7 +41,7 @@ export function CuratedCollectionCard({ collection }: CuratedCollectionCardProps
           <span
             role="img"
             aria-label="Locked collection"
-            className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-pill bg-ink/50 text-paper backdrop-blur-[8px]"
+            className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-pill bg-ink/50 text-[#939393] backdrop-blur-[8px]"
           >
             <LockGlyph />
           </span>

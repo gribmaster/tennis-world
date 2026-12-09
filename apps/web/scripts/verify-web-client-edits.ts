@@ -690,18 +690,24 @@ function verifyCardLockMarksUseSharedIcons(): void {
   );
   expectTrue('PremiumBadge has no inline <rect lock drawing left', !/<rect/.test(premiumBadgeSrc));
   expectTrue('PremiumBadge.LockGlyph is still exported (collection cards reuse it)', /export function LockGlyph/.test(premiumBadgeSrc));
+  // Owner decision (2026-12-10, reverted same day): the fixed grey #939393 is NOT
+  // wanted inside the gold PREMIUM pill — LockGlyph carries no colour override there,
+  // so the glyph keeps inheriting the pill's own white text colour.
   expectTrue(
-    "LockGlyph wraps the icon in its own fixed-grey text-[#939393] span (so the pill's white text is unaffected)",
-    /text-\[#939393\]/.test(premiumBadgeSrc),
+    "LockGlyph (inside the PREMIUM pill) carries no fixed-grey text-[#939393] override",
+    !/text-\[#939393\]/.test(premiumBadgeSrc),
   );
 
   // The collection lock chip (CollectionCard/CuratedCollectionCard) reuses
   // PremiumBadge's exported LockGlyph — already asserted not to contain an
-  // inline <rect> above; this just confirms the reuse itself still holds.
+  // inline <rect> above — but sets the fixed grey #939393 on its OWN chip span
+  // (not via LockGlyph, which must stay colour-neutral for the PREMIUM pill).
   const collectionCardSrc = stripComments(readSrc(join(SRC, 'features', 'collections', 'CollectionCard.tsx')));
   const curatedCardSrc = stripComments(readSrc(join(SRC, 'features', 'collections', 'CuratedCollectionCard.tsx')));
   expectTrue('CollectionCard still imports the shared LockGlyph', /import \{ LockGlyph \} from '@\/components\/court'/.test(collectionCardSrc));
   expectTrue('CuratedCollectionCard still imports the shared LockGlyph', /import \{ LockGlyph \} from '@\/components\/court'/.test(curatedCardSrc));
+  expectTrue("CollectionCard's lock chip span carries the fixed grey text-[#939393]", /text-\[#939393\]/.test(collectionCardSrc));
+  expectTrue("CuratedCollectionCard's lock chip span carries the fixed grey text-[#939393]", /text-\[#939393\]/.test(curatedCardSrc));
 }
 
 function verifyGoogleAccountChooser(): void {

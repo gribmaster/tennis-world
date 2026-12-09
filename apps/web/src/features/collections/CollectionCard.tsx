@@ -115,7 +115,7 @@ export function CollectionCard({
         <span
           role="img"
           aria-label="Locked collection"
-          className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-pill bg-ink/50 text-paper backdrop-blur-[8px] md:right-2.5 md:top-2.5"
+          className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-pill bg-ink/50 text-[#939393] backdrop-blur-[8px] md:right-2.5 md:top-2.5"
         >
           <LockGlyph />
         </span>
