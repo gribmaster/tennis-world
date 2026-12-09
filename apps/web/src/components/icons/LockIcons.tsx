@@ -10,14 +10,14 @@ export interface LockIconProps {
   className?: string;
 }
 
-export function LockClosedIcon({ size = 14, strokeWidth = 1.5, className }: LockIconProps) {
+export function LockClosedIcon({ size = 18, strokeWidth = 1.5, className }: LockIconProps) {
   return (
     <svg
       viewBox="0 0 24 24"
       width={size}
       height={size}
       fill="none"
-      stroke="currentColor"
+      stroke="#939393"
       strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -30,14 +30,14 @@ export function LockClosedIcon({ size = 14, strokeWidth = 1.5, className }: Lock
   );
 }
 
-export function LockOpenIcon({ size = 14, strokeWidth = 1.5, className }: LockIconProps) {
+export function LockOpenIcon({ size = 18, strokeWidth = 1.5, className }: LockIconProps) {
   return (
     <svg
       viewBox="0 0 24 24"
       width={size}
       height={size}
       fill="none"
-      stroke="currentColor"
+      stroke="#939393"
       strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
