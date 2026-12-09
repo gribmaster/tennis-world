@@ -17,7 +17,7 @@ export function LockClosedIcon({ size = 18, strokeWidth = 1.5, className }: Lock
       width={size}
       height={size}
       fill="none"
-      stroke="#939393"
+      stroke="currentColor"
       strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -37,7 +37,7 @@ export function LockOpenIcon({ size = 18, strokeWidth = 1.5, className }: LockIc
       width={size}
       height={size}
       fill="none"
-      stroke="#939393"
+      stroke="currentColor"
       strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"

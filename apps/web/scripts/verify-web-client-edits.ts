@@ -643,9 +643,7 @@ function verifyLockIconsModule(): void {
   expectTrue('LockIcons.tsx exists', iconsSrc.length > 0);
   expectTrue('exports LockClosedIcon', /export function LockClosedIcon/.test(iconsSrc));
   expectTrue('exports LockOpenIcon', /export function LockOpenIcon/.test(iconsSrc));
-  // Owner decision (2026-12-10): keep a fixed grey stroke (#939393) rather than
-  // `currentColor` — deliberate, not a drift to revert.
-  expectTrue('every glyph is a stroke icon: fill="none" + a fixed stroke colour', (iconsSrc.match(/fill="none"/g) ?? []).length === 2 && (iconsSrc.match(/stroke="#939393"/g) ?? []).length === 2);
+  expectTrue('every glyph is a stroke icon: fill="none" + stroke="currentColor"', (iconsSrc.match(/fill="none"/g) ?? []).length === 2 && (iconsSrc.match(/stroke="currentColor"/g) ?? []).length === 2);
   expectTrue('neither glyph hard-codes the owner file\'s stroke="#383838"', !/#383838/.test(iconsSrc));
   expectTrue('every glyph carries aria-hidden', (iconsSrc.match(/aria-hidden/g) ?? []).length === 2);
 
@@ -678,6 +676,12 @@ function verifyCardLockMarksUseSharedIcons(): void {
     'CourtLockMark still carries the "Locked court" / "Unlocked court" accessible names',
     /'Locked court'/.test(lockMarkSrc) && /'Unlocked court'/.test(lockMarkSrc),
   );
+  // Owner decision (2026-12-10): the icon itself stays on `currentColor`, but its
+  // own wrapping span is pinned to a fixed grey (#939393) in every card location.
+  expectTrue(
+    "CourtLockMark's tile and row spans both carry the fixed grey text-[#939393]",
+    (lockMarkSrc.match(/text-\[#939393\]/g) ?? []).length === 2,
+  );
 
   const premiumBadgeSrc = stripComments(readSrc(join(SRC, 'components', 'court', 'PremiumBadge.tsx')));
   expectTrue(
@@ -686,6 +690,10 @@ function verifyCardLockMarksUseSharedIcons(): void {
   );
   expectTrue('PremiumBadge has no inline <rect lock drawing left', !/<rect/.test(premiumBadgeSrc));
   expectTrue('PremiumBadge.LockGlyph is still exported (collection cards reuse it)', /export function LockGlyph/.test(premiumBadgeSrc));
+  expectTrue(
+    "LockGlyph wraps the icon in its own fixed-grey text-[#939393] span (so the pill's white text is unaffected)",
+    /text-\[#939393\]/.test(premiumBadgeSrc),
+  );
 
   // The collection lock chip (CollectionCard/CuratedCollectionCard) reuses
   // PremiumBadge's exported LockGlyph — already asserted not to contain an

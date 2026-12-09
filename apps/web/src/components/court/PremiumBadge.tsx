@@ -7,9 +7,15 @@
 import { LockClosedIcon } from '@/components/icons';
 
 // Exported (TASK_95 decision B3) so the collection-card lock chip can reuse the exact
-// same glyph instead of a new asset.
+// same glyph instead of a new asset. Wrapped in its own `text-[#939393]` span (owner
+// decision 2026-12-10) so the glyph reads grey regardless of the surrounding element's
+// own text colour (e.g. the pill's white "Premium" label, the chip's aria-only paper).
 export function LockGlyph() {
-  return <LockClosedIcon size={10} strokeWidth={2.2} />;
+  return (
+    <span className="text-[#939393]">
+      <LockClosedIcon size={10} strokeWidth={2.2} />
+    </span>
+  );
 }
 
 export function PremiumBadge({ className }: { className?: string }) {
