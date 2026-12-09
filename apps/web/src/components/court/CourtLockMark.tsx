@@ -10,43 +10,7 @@
 // Accessible name only ("Locked court" / "Unlocked court") — this is a status indicator,
 // never a control, so it carries no `onClick`/`href` and is never a button or link.
 
-function ClosedLockGlyph() {
-  return (
-    <svg
-      width="11"
-      height="11"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="4" y="10" width="16" height="11" rx="2" />
-      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-    </svg>
-  );
-}
-
-function OpenLockGlyph() {
-  return (
-    <svg
-      width="11"
-      height="11"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="4" y="10" width="16" height="11" rx="2" />
-      <path d="M8 10V7a4 4 0 0 1 7.8-1.5" />
-    </svg>
-  );
-}
+import { LockClosedIcon, LockOpenIcon } from '@/components/icons';
 
 export interface CourtLockMarkProps {
   state: 'locked' | 'unlocked';
@@ -57,7 +21,7 @@ export interface CourtLockMarkProps {
 
 export function CourtLockMark({ state, variant = 'tile', className }: CourtLockMarkProps) {
   const label = state === 'locked' ? 'Locked court' : 'Unlocked court';
-  const glyph = state === 'locked' ? <ClosedLockGlyph /> : <OpenLockGlyph />;
+  const Icon = state === 'locked' ? LockClosedIcon : LockOpenIcon;
 
   if (variant === 'row') {
     return (
@@ -66,7 +30,7 @@ export function CourtLockMark({ state, variant = 'tile', className }: CourtLockM
         aria-label={label}
         className={['inline-flex text-ink', className ?? ''].filter(Boolean).join(' ')}
       >
-        {glyph}
+        <Icon size={14} />
       </span>
     );
   }
@@ -82,7 +46,7 @@ export function CourtLockMark({ state, variant = 'tile', className }: CourtLockM
         .filter(Boolean)
         .join(' ')}
     >
-      {glyph}
+      <Icon size={12} />
     </span>
   );
 }

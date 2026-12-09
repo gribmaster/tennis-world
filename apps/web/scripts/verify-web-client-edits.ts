@@ -22,6 +22,9 @@
 //      read for a signed-out visitor; `generateMetadata`'s locked branch returns the
 //      generic title with no court name anywhere (a genuine pure-function call, not a
 //      regex); the API's `buildAuthorizeUrl` requests `prompt=select_account`.
+//   6. TASK_99 — `CourtLockMark`/`PremiumBadge`/the collection lock chip render the
+//      owner's ported SVG Repo icons (`components/icons/LockIcons.tsx`), not an inline
+//      `<rect>` glyph; path data checked against the originals' own path prefixes.
 //
 // No DOM harness exists in this repo (see sibling scripts' own notes) — behavioural
 // checks run real pure functions against fixtures; the rest assert source text with
@@ -623,6 +626,73 @@ function verifyCourtAccessState(): void {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 6. TASK_99 — card-level lock marks render the owner's ported SVG Repo icons
+// ─────────────────────────────────────────────────────────────────────────────
+
+// First 40 characters of each `d` attribute in the git-tracked originals
+// (apps/web/src/components/icons/LockIcons.tsx) — guards against the path data
+// silently drifting from what was actually ported.
+const LOCK_CLOSED_D_PREFIX = 'M409.6,204.8H384V128C384,57.421,326.579';
+const LOCK_OPEN_D_PREFIX = 'M409.6,204.8h-256V128c0-56.559,45.841-10';
+
+function verifyLockIconsModule(): void {
+  console.log('\n6a. components/icons/LockIcons.tsx — ported path data');
+
+  const iconsSrc = stripComments(readSrc(join(SRC, 'components', 'icons', 'LockIcons.tsx')));
+  expectTrue('LockIcons.tsx exists', iconsSrc.length > 0);
+  expectTrue('exports LockClosedIcon', /export function LockClosedIcon/.test(iconsSrc));
+  expectTrue('exports LockOpenIcon', /export function LockOpenIcon/.test(iconsSrc));
+  expectTrue('every glyph fills with currentColor', (iconsSrc.match(/fill="currentColor"/g) ?? []).length === 2);
+  expectTrue('every glyph carries aria-hidden', (iconsSrc.match(/aria-hidden/g) ?? []).length === 2);
+
+  const closedMatch = iconsSrc.match(/export function LockClosedIcon[\s\S]*?<path d="([^"]*)"/);
+  const openMatch = iconsSrc.match(/export function LockOpenIcon[\s\S]*?<path d="([^"]*)"/);
+  expectTrue(
+    "LockClosedIcon's first path data matches the owner's padlock-lock-svgrepo-com.svg",
+    (closedMatch?.[1] ?? '').startsWith(LOCK_CLOSED_D_PREFIX),
+    closedMatch?.[1]?.slice(0, 40),
+  );
+  expectTrue(
+    "LockOpenIcon's first path data matches the owner's open-lock-lock-svgrepo-com.svg",
+    (openMatch?.[1] ?? '').startsWith(LOCK_OPEN_D_PREFIX),
+    openMatch?.[1]?.slice(0, 40),
+  );
+}
+
+function verifyCardLockMarksUseSharedIcons(): void {
+  console.log('\n6b. CourtLockMark / PremiumBadge / collection lock chip — no inline lock glyph left');
+
+  const lockMarkSrc = stripComments(readSrc(join(SRC, 'components', 'court', 'CourtLockMark.tsx')));
+  expectTrue(
+    'CourtLockMark imports LockClosedIcon + LockOpenIcon from the icons module',
+    /import \{ LockClosedIcon, LockOpenIcon \} from '@\/components\/icons'/.test(lockMarkSrc),
+  );
+  expectTrue('CourtLockMark has no inline <rect lock drawing left', !/<rect/.test(lockMarkSrc));
+  expectTrue('CourtLockMark has no retired ClosedLockGlyph/OpenLockGlyph function', !/function (Closed|Open)LockGlyph/.test(lockMarkSrc));
+  expectTrue('CourtLockMark still exposes role="img"', /role="img"/.test(lockMarkSrc));
+  expectTrue(
+    'CourtLockMark still carries the "Locked court" / "Unlocked court" accessible names',
+    /'Locked court'/.test(lockMarkSrc) && /'Unlocked court'/.test(lockMarkSrc),
+  );
+
+  const premiumBadgeSrc = stripComments(readSrc(join(SRC, 'components', 'court', 'PremiumBadge.tsx')));
+  expectTrue(
+    'PremiumBadge imports LockClosedIcon from the icons module',
+    /import \{ LockClosedIcon \} from '@\/components\/icons'/.test(premiumBadgeSrc),
+  );
+  expectTrue('PremiumBadge has no inline <rect lock drawing left', !/<rect/.test(premiumBadgeSrc));
+  expectTrue('PremiumBadge.LockGlyph is still exported (collection cards reuse it)', /export function LockGlyph/.test(premiumBadgeSrc));
+
+  // The collection lock chip (CollectionCard/CuratedCollectionCard) reuses
+  // PremiumBadge's exported LockGlyph — already asserted not to contain an
+  // inline <rect> above; this just confirms the reuse itself still holds.
+  const collectionCardSrc = stripComments(readSrc(join(SRC, 'features', 'collections', 'CollectionCard.tsx')));
+  const curatedCardSrc = stripComments(readSrc(join(SRC, 'features', 'collections', 'CuratedCollectionCard.tsx')));
+  expectTrue('CollectionCard still imports the shared LockGlyph', /import \{ LockGlyph \} from '@\/components\/court'/.test(collectionCardSrc));
+  expectTrue('CuratedCollectionCard still imports the shared LockGlyph', /import \{ LockGlyph \} from '@\/components\/court'/.test(curatedCardSrc));
+}
+
 function verifyGoogleAccountChooser(): void {
   console.log('\n5e. API google-auth.service.ts — buildAuthorizeUrl requests prompt=select_account');
   const servicePath = join(REPO_ROOT, 'apps', 'api', 'src', 'auth', 'google-auth.service.ts');
@@ -661,6 +731,8 @@ async function main(): Promise<void> {
   verifyCourtsGuestGate();
   verifyGenerateMetadataLockedBranch();
   verifyCourtAccessState();
+  verifyLockIconsModule();
+  verifyCardLockMarksUseSharedIcons();
   verifyGoogleAccountChooser();
   summarize();
 }

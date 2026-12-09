@@ -4,25 +4,12 @@
 // badge) — that one goes away with Home in TASK_58, so it is left as-is rather than
 // migrated to this component now.
 
+import { LockClosedIcon } from '@/components/icons';
+
 // Exported (TASK_95 decision B3) so the collection-card lock chip can reuse the exact
 // same glyph instead of a new asset.
 export function LockGlyph() {
-  return (
-    <svg
-      width="9"
-      height="9"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="4" y="10" width="16" height="11" rx="2" />
-      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-    </svg>
-  );
+  return <LockClosedIcon size={9} />;
 }
 
 export function PremiumBadge({ className }: { className?: string }) {
