@@ -9,7 +9,7 @@ import { LockClosedIcon } from '@/components/icons';
 // Exported (TASK_95 decision B3) so the collection-card lock chip can reuse the exact
 // same glyph instead of a new asset.
 export function LockGlyph() {
-  return <LockClosedIcon size={9} />;
+  return <LockClosedIcon size={10} strokeWidth={2.2} />;
 }
 
 export function PremiumBadge({ className }: { className?: string }) {

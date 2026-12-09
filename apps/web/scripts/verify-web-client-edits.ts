@@ -23,8 +23,8 @@
 //      generic title with no court name anywhere (a genuine pure-function call, not a
 //      regex); the API's `buildAuthorizeUrl` requests `prompt=select_account`.
 //   6. TASK_99 — `CourtLockMark`/`PremiumBadge`/the collection lock chip render the
-//      owner's ported SVG Repo icons (`components/icons/LockIcons.tsx`), not an inline
-//      `<rect>` glyph; path data checked against the originals' own path prefixes.
+//      owner's ported stroke icons (`components/icons/LockIcons.tsx`), not an inline
+//      `<rect>` glyph; `d` data checked against the originals' own path prefixes.
 //
 // No DOM harness exists in this repo (see sibling scripts' own notes) — behavioural
 // checks run real pure functions against fixtures; the rest assert source text with
@@ -627,14 +627,14 @@ function verifyCourtAccessState(): void {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 6. TASK_99 — card-level lock marks render the owner's ported SVG Repo icons
+// 6. TASK_99 — card-level lock marks render the owner's ported stroke icons
 // ─────────────────────────────────────────────────────────────────────────────
 
 // First 40 characters of each `d` attribute in the git-tracked originals
 // (apps/web/src/components/icons/LockIcons.tsx) — guards against the path data
 // silently drifting from what was actually ported.
-const LOCK_CLOSED_D_PREFIX = 'M409.6,204.8H384V128C384,57.421,326.579';
-const LOCK_OPEN_D_PREFIX = 'M409.6,204.8h-256V128c0-56.559,45.841-10';
+const LOCK_CLOSED_D_PREFIX = 'M12 14V17M9 11V7C9 5.34315';
+const LOCK_OPEN_D_PREFIX = 'M10 14V17M14 11V7C14 5.34315';
 
 function verifyLockIconsModule(): void {
   console.log('\n6a. components/icons/LockIcons.tsx — ported path data');
@@ -643,18 +643,19 @@ function verifyLockIconsModule(): void {
   expectTrue('LockIcons.tsx exists', iconsSrc.length > 0);
   expectTrue('exports LockClosedIcon', /export function LockClosedIcon/.test(iconsSrc));
   expectTrue('exports LockOpenIcon', /export function LockOpenIcon/.test(iconsSrc));
-  expectTrue('every glyph fills with currentColor', (iconsSrc.match(/fill="currentColor"/g) ?? []).length === 2);
+  expectTrue('every glyph is a stroke icon: fill="none" + stroke="currentColor"', (iconsSrc.match(/fill="none"/g) ?? []).length === 2 && (iconsSrc.match(/stroke="currentColor"/g) ?? []).length === 2);
+  expectTrue('neither glyph hard-codes the owner file\'s stroke="#383838"', !/#383838/.test(iconsSrc));
   expectTrue('every glyph carries aria-hidden', (iconsSrc.match(/aria-hidden/g) ?? []).length === 2);
 
   const closedMatch = iconsSrc.match(/export function LockClosedIcon[\s\S]*?<path d="([^"]*)"/);
   const openMatch = iconsSrc.match(/export function LockOpenIcon[\s\S]*?<path d="([^"]*)"/);
   expectTrue(
-    "LockClosedIcon's first path data matches the owner's padlock-lock-svgrepo-com.svg",
+    "LockClosedIcon's d data matches the owner's 269326_lock-icon.svg",
     (closedMatch?.[1] ?? '').startsWith(LOCK_CLOSED_D_PREFIX),
     closedMatch?.[1]?.slice(0, 40),
   );
   expectTrue(
-    "LockOpenIcon's first path data matches the owner's open-lock-lock-svgrepo-com.svg",
+    "LockOpenIcon's d data matches the owner's 269345_open-lock-icon.svg",
     (openMatch?.[1] ?? '').startsWith(LOCK_OPEN_D_PREFIX),
     openMatch?.[1]?.slice(0, 40),
   );

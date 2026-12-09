@@ -1,51 +1,51 @@
-// Ported from the owner-provided SVG Repo exports (TASK_99) — path data copied verbatim,
-// stripped of the XML prolog, comment, id/xml:space/xmlns:xlink, the <g> wrappers, the
-// hard-coded fill, and the 800px size. Colour comes from `currentColor` so existing text
-// colour classes keep working.
+// Ported from the owner-provided icon downloads (TASK_99) — `d` data copied verbatim,
+// stripped of the XML prolog, `xmlns`, the hard-coded `stroke="#383838"` and width/height.
+// Colour comes from `currentColor` so existing text colour classes keep working.
+// (An earlier, rejected pair of filled 512-viewBox icons was replaced by these stroke
+// icons — do not resurrect the old `fill="currentColor"` version.)
 
 export interface LockIconProps {
   size?: number;
+  strokeWidth?: number;
   className?: string;
 }
 
-export function LockClosedIcon({ size = 14, className }: LockIconProps) {
+export function LockClosedIcon({ size = 14, strokeWidth = 1.5, className }: LockIconProps) {
   return (
     <svg
-      viewBox="0 0 512 512"
+      viewBox="0 0 24 24"
       width={size}
       height={size}
-      fill="currentColor"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden
       focusable="false"
       className={className}
     >
-      <path d="M409.6,204.8H384V128C384,57.421,326.579,0,256,0S128,57.421,128,128v76.8h-25.6c-14.14,0-25.6,11.46-25.6,25.6v256
-        c0,14.14,11.46,25.6,25.6,25.6h307.2c14.14,0,25.6-11.46,25.6-25.6v-256C435.2,216.26,423.74,204.8,409.6,204.8z M153.6,128
-        c0-56.559,45.841-102.4,102.4-102.4S358.4,71.441,358.4,128v76.8H153.6V128z M409.6,486.4H102.4v-256h307.2V486.4z" />
-      <path d="M256,307.2c-21.171,0-38.4,17.229-38.4,38.4c0,16.666,10.735,30.737,25.6,36.045V422.4h25.6v-40.755
-        c14.865-5.299,25.6-19.379,25.6-36.045C294.4,324.429,277.171,307.2,256,307.2z M256,358.4c-7.066,0-12.8-5.734-12.8-12.8
-        c0-7.066,5.734-12.8,12.8-12.8c7.066,0,12.8,5.734,12.8,12.8C268.8,352.666,263.066,358.4,256,358.4z" />
+      <path d="M12 14V17M9 11V7C9 5.34315 10.3431 4 12 4C13.6569 4 15 5.34315 15 7V11M7 11H17C17.5523 11 18 11.4477 18 12V19C18 19.5523 17.5523 20 17 20H7C6.44772 20 6 19.5523 6 19V12C6 11.4477 6.44772 11 7 11Z" />
     </svg>
   );
 }
 
-export function LockOpenIcon({ size = 14, className }: LockIconProps) {
+export function LockOpenIcon({ size = 14, strokeWidth = 1.5, className }: LockIconProps) {
   return (
     <svg
-      viewBox="0 0 512 512"
+      viewBox="0 0 24 24"
       width={size}
       height={size}
-      fill="currentColor"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden
       focusable="false"
       className={className}
     >
-      <path d="M409.6,204.8h-256V128c0-56.559,45.841-102.4,102.4-102.4S358.4,71.441,358.4,128H384C384,57.421,326.579,0,256,0
-        S128,57.421,128,128v76.8h-25.6c-14.14,0-25.6,11.46-25.6,25.6v256c0,14.14,11.46,25.6,25.6,25.6h307.2
-        c14.14,0,25.6-11.46,25.6-25.6v-256C435.2,216.26,423.74,204.8,409.6,204.8z M409.6,486.4H102.4v-256h307.2V486.4z" />
-      <path d="M256,307.2c-21.171,0-38.4,17.229-38.4,38.4c0,16.666,10.735,30.737,25.6,36.045V422.4h25.6v-40.755
-        c14.865-5.299,25.6-19.379,25.6-36.045C294.4,324.429,277.171,307.2,256,307.2z M256,358.4c-7.066,0-12.8-5.734-12.8-12.8
-        c0-7.066,5.734-12.8,12.8-12.8c7.066,0,12.8,5.734,12.8,12.8C268.8,352.666,263.066,358.4,256,358.4z" />
+      <path d="M10 14V17M14 11V7C14 5.34315 15.3431 4 17 4C18.6569 4 20 5.34315 20 7V11M5 11H15C15.5523 11 16 11.4477 16 12V19C16 19.5523 15.5523 20 15 20H5C4.44772 20 4 19.5523 4 19V12C4 11.4477 4.44772 11 5 11Z" />
     </svg>
   );
 }
